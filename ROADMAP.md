@@ -73,7 +73,11 @@ for this release have shipped (see CHANGELOG.md, v0.15.0).
       `docs/superpowers/plans/2026-10-30-pre1.0-cleanup.md`. Added
       2026-10-30. Done 2026-11-01, except moving the portal and style
       catalogue code into `internal/`: their tests share stand-ins with
-      the main package, which needs a choice of approach first.
+      the main package, which needs a choice of approach first (now in the
+      Backlog).
+- [ ] **Release v1.0.0**, once the items above are done: a notarized
+      universal build with the `nopaid` tag, published on GitHub, and the
+      update feed announcing it. Added 2026-11-03.
 
 ## v1.1.0 — Windows and free export
 
@@ -317,6 +321,9 @@ publishing a document to share it. Was in v1.2.0 (publishing) and v1.3.0
 
 Ideas noted along the way, not yet committed to a release:
 
+- **Move the portal and style catalogue code into `internal/`.** Left over
+  from the pre-1.0 clean-up (v1.0.0): their tests share stand-ins with the
+  main package, so choose how to split those first. Noted 2026-11-03.
 - **A Problem set starter** in the New dialog: numbered questions, each
   with a worked answer under it. Noted 2026-11-01.
 - **Check Dirac notation.** Confirm that `\ket`, `\bra` and `\braket`
