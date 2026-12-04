@@ -95,18 +95,71 @@ v0.10.0: the dependency question it turns on below — shell out to a
 user-installed Pandoc, or bundle one — dissolves when the conversion runs on
 a server Halmos controls.
 
-Tracked as GitHub issues from 2026-11-04; each issue holds the item's
-design notes, which were here before. An issue done on `main` stays open
-until v1.1.0 ships.
-
-- [ ] **Auto-update** — [#22](https://github.com/richarc/halmos/issues/22)
-- [x] **Accounts and sign-in from the desktop app** — [#25](https://github.com/richarc/halmos/issues/25), done
-      on `main` 2026-10-20
-- [x] **Export to DOCX and LaTeX through Pandoc** — [#23](https://github.com/richarc/halmos/issues/23), done on
-      `main` 2026-10-20
-- [ ] **Word and LaTeX export for any connected account** — [#24](https://github.com/richarc/halmos/issues/24)
-- [ ] **Contributor licence agreement** — [#26](https://github.com/richarc/halmos/issues/26)
-- [ ] **Release v1.1.0** — [#27](https://github.com/richarc/halmos/issues/27)
+- [ ] **Auto-update.** Moved from v1.0.0 on 2026-10-18. Without
+      something like Sparkle, everyone who downloads a release stays on it
+      until they think to check. Tolerable at first; the main complaint later.
+      One constraint to note now: Sparkle validates that an update is signed by
+      the same team, so if the Developer ID ever changes — an individual
+      enrolment becoming an organization one, say — that needs a transitional
+      release. Cheapest while there are few users.
+      *Status 2026-10-11*: since v0.10.0 Halmos checks a feed
+      (`updates/latest.json`) and tells the user a newer version exists, but
+      downloading and installing it is still manual.
+      *Moved to v1.1.0 on 2026-11-01*: with the Windows version, which needs its own update route. The Windows update
+      route moved to v1.5.0 with it on 2026-12-04.
+- [x] **Accounts and sign-in from the desktop app.** The app learns which
+      services the account can use. Sign-in tokens kept in the macOS
+      Keychain. The account's back end, the privacy policy and the terms are
+      outside this repository.
+      *Done 2026-10-20*: Connect pairs the Mac with the portal, Account…
+      in the app menu shows the connection and the account.
+- [x] Export to DOCX and LaTeX through Pandoc. Halmos already builds toward
+      Pandoc without collecting the payoff: `![caption](img)` was chosen
+      because it is exactly Pandoc's figure convention, citations are `[@key]`,
+      and the figures design argues captions live in each format's native home
+      so a Pandoc conversion keeps them. Meanwhile the only output is PDF
+      through the print panel, and co-authors and journals want `.docx`.
+      Pandoc runs on the server, so nothing is installed or bundled on the
+      user's Mac. Bibliography handling needs
+      thought — Pandoc can resolve citations itself from the same `.bib`,
+      which may mean handing it the raw markdown rather than anything Halmos
+      has already rendered.
+      *Done 2026-10-20*: File → Export Word… and Export LaTeX… send the
+      raw markdown, the cited part of the `.bib` and the style's CSL XML;
+      Pandoc resolves the citations. Charts, diagrams and SVG go as PNG.
+      Citations in the `.docx` are plain text, not live fields: that is
+      the separate item below.
+- [ ] **Word and LaTeX export for any connected account.** Added
+      2026-11-01. Release builds show Connect and Export Word…/LaTeX… from
+      v1.1.0; the portal serves conversion to any connected device. Narrow
+      the `nopaid` tag to the account parts not yet live, which v1.2.0
+      drops. The
+      export guide and Getting Started say export needs a free account and
+      an internet connection, and that documents are converted and not
+      kept. Pandoc stays on the server for now: bundling it locally means
+      porting the portal's conversion to Go, signing and shipping Pandoc
+      and pandoc-crossref (GPL, as separate programs) for each platform,
+      and releasing the editor for every conversion fix. Reconsider if
+      users ask for offline export. Getting Started, which still says
+      export needs a subscription, gains a section on connecting; the
+      button is called **Connect**, as the site's welcome page says.
+- [ ] **Contributor licence agreement** before accepting outside pull
+      requests. Today every commit is the author's, so the licence of future
+      versions can still be changed; outside contributions without an
+      agreement would remove that option.
+- [ ] **Release v1.1.0**, once the items above are done and the portal
+      serves conversion to any connected account: the editor calls what the
+      portal must already serve. Before cutting it, check that signed builds
+      never ask for the Keychain password (added 2026-10-29). Development
+      builds are signed ad hoc, so each rebuild is a new app to the Keychain
+      and asks for the login password at every portal call (the refresh
+      token is rewritten on each refresh). Release builds are signed with
+      Developer ID, which should keep access across versions without
+      asking. Check it: install a signed build, Connect and export to Word;
+      update to a second signed build and export again. Neither should ask.
+      If one does, consider the data protection keychain
+      (`kSecUseDataProtectionKeychain`), which needs a keychain access group
+      and an embedded provisioning profile.
 
 ## v1.2.0 — Publish to the web
 
@@ -205,7 +258,27 @@ The Windows version, built once the publishing work is done, so one
 client is built and tested while that work changes. Moved from v1.1.0 on
 2026-12-04.
 
-- [ ] **Windows and Linux versions** — [#21](https://github.com/richarc/halmos/issues/21)
+- [ ] **Windows and Linux versions.** Moved here on 2026-10-18 from the
+      backlog and v1.0.0. Many users are on Windows. The paths, menus and
+      print behaviour are currently macOS-focused.
+      PDF export, from a review on 2026-10-30: on Windows the app runs in
+      WebView2, which is Chromium, so Export PDF needs its own route there
+      (WebView2's print to PDF, or Chromium's own PDF printing through it).
+      Chromium is the better printer: confirm in a spike whether it gives
+      running headers and footers with page numbers, bookmarks from the
+      headings, tagged PDF and CSS page-margin boxes. `pdfstamp_darwin.go`
+      is PDFKit and does not port, so move the header and footer drawing
+      into shared Go (pdfcpu, as the v1.0.0 bookmarks step does), leaving
+      each platform only to render the preview to a PDF at the paper size.
+      The same document will break pages differently on Mac and Windows
+      (different fonts and line breaking; New York is macOS-only), while
+      each PDF still matches its own preview; say so in the docs. Only a
+      separate typesetter such as Typst would make the two identical, at the
+      cost of the PDF no longer matching the preview.
+      *Moved to v1.1.0 on 2026-11-01, and to v1.5.0 on 2026-12-04.* Windows
+      is the requirement; Linux
+      ships with it only if it costs little more, otherwise it follows.
+
 - [ ] **Release v1.5.0**, with auto-update (v1.1.0) extended to Windows.
       Added 2026-12-04.
 
