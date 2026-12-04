@@ -14,7 +14,10 @@ in the Halmos product roadmap, which also covers the hosted back end at
 halmoseditor.com. Its milestones are named after the editor releases here:
 M1.1 is v1.1.0. Each release section below opens with the milestone it
 serves, and lists the editor's own work for it. AI in Halmos removes
-routine work but does not write the paper.
+routine work but does not write the paper. Redirected 2026-12-04: from
+v1.2.0 the editor publishes a document to the web as an article, on a
+publishing site for academic and technical writing; the releases below
+were reordered around that.
 
 ## v1.0.0 — Production
 
@@ -79,12 +82,13 @@ for this release have shipped (see CHANGELOG.md, v0.15.0).
       universal build with the `nopaid` tag, published on GitHub, and the
       update feed announcing it. Added 2026-11-03.
 
-## v1.1.0 — Windows and free export
+## v1.1.0 — Accounts and free export
 
 Serves: M1.1
 
-The Windows version, auto-update, and Word and LaTeX export for any
-connected account. Reordered 2026-11-01.
+Auto-update, accounts, and Word and LaTeX export for any connected
+account. Reordered 2026-11-01; the Windows version moved to v1.5.0 on
+2026-12-04.
 
 The hosted back end was decided 2026-08-28. Pandoc export moved here from
 v0.10.0: the dependency question it turns on below — shell out to a
@@ -95,7 +99,6 @@ Tracked as GitHub issues from 2026-11-04; each issue holds the item's
 design notes, which were here before. An issue done on `main` stays open
 until v1.1.0 ships.
 
-- [ ] **Windows and Linux versions** — [#21](https://github.com/richarc/halmos/issues/21)
 - [ ] **Auto-update** — [#22](https://github.com/richarc/halmos/issues/22)
 - [x] **Accounts and sign-in from the desktop app** — [#25](https://github.com/richarc/halmos/issues/25), done
       on `main` 2026-10-20
@@ -105,22 +108,74 @@ until v1.1.0 ships.
 - [ ] **Contributor licence agreement** — [#26](https://github.com/richarc/halmos/issues/26)
 - [ ] **Release v1.1.0** — [#27](https://github.com/richarc/halmos/issues/27)
 
-## v1.2.0 — Citations and equations right
+## v1.2.0 — Publish to the web
 
 Serves: M1.2
 
-Getting a reference right (DOI lookup, reference check, `@cite` search) and
-LaTeX for equations written from a prompt, through the hosted service the
-editor connects to from v1.1.0. Every AI result is shown before it is
-inserted, and nothing is written into the document without the user
-accepting it. Reordered 2026-11-01.
+Publish a document from the editor as an article on the web: a public page
+under the author's own handle, with its equations, figures, charts and
+reference list as the preview shows them. Was "Citations and equations
+right" until 2026-12-04; that work is in v1.4.0 and "Later" below.
+
+- [ ] **Publish an article.** A **Publish** command sends the open
+      document to the Halmos publishing site, where it becomes a public
+      page under the author's profile. It needs Connect. Republishing
+      updates the same address; the user can unpublish. The contract
+      change comes first, and the site serves it before this release.
+      Added 2026-10-28 as "Publish a document to share it", a link to
+      send to colleagues; redirected 2026-12-04 to public articles and
+      moved here from v1.4.0.
+      Open at planning: what is sent (rendered HTML, or the Markdown with
+      its `.bib`, images and data files for the site to render); where
+      Publish lives (File menu, toolbar, palette); and what is kept in
+      the document or beside it (the article's address and identity, so
+      a renamed or copied file republishes to the right place).
+- [ ] **Article details before publishing.** Title, authors and abstract
+      are read from the frontmatter and shown for the author to confirm,
+      with the licence the article is published under. Publishing warns
+      about what would look wrong on the page: citations that do not
+      resolve, missing images, a chart whose data file is absent. Added
+      2026-12-04.
+- [ ] **Published status.** The editor shows that a document is
+      published, its address, and whether the document has changed since
+      it was last published. Added 2026-12-04.
+- [ ] **Release v1.2.0**, once the items above are done and the site
+      serves them: the editor calls what the site must already serve.
+      Added 2026-12-04.
+
+## v1.3.0 — Profiles and discovery
+
+Serves: M1.3
+
+The site gains full profiles, topics, search and following; the editor's
+part is small. Was "Knowing what to cite" until 2026-12-04; that work is
+in "Later" below.
+
+- [ ] **Topics at publish time.** The author picks the topics an article
+      is listed under, from the site's list. Added 2026-12-04.
+- [ ] **My articles.** Account… lists the account's published articles,
+      each with its address and whether the local document has changed,
+      and links to the author's profile. Added 2026-12-04.
+- [ ] **Release v1.3.0**, once the items above are done and the site
+      serves them. Added 2026-12-04.
+
+## v1.4.0 — References as the network
+
+Serves: M1.4
+
+Getting a reference right (DOI lookup, reference check, `@cite` search),
+through the hosted service the editor connects to from v1.1.0, and citing
+an article published with Halmos in one step. Was "Charts, tables and
+sharing" until 2026-12-04; charts and tables are in "Later" below, and
+publishing is v1.2.0.
 
 - [ ] **DOI lookup.** Paste a DOI or article URL and get a `.bib` entry added
       to the document's bibliography (Crossref).
-      *Moved to v1.2.0 on 2026-11-01.*
+      *Moved to v1.2.0 on 2026-11-01, and to v1.4.0 on 2026-12-04.*
 - [ ] **Reference check.** Flags duplicate entries, missing fields, and
       retracted papers (Retraction Watch data in Crossref).
-      *Moved to v1.2.0 on 2026-11-01.*
+      Also offered before publishing an article.
+      *Moved to v1.2.0 on 2026-11-01, and to v1.4.0 on 2026-12-04.*
 - [ ] **Find a reference by describing it (`@cite` search).** Type a
       description instead of a key, such as `[@cite transformer attention
       Vaswani]` or `[@cite "double descent in deep learning"]`, and get a
@@ -129,12 +184,41 @@ accepting it. Reordered 2026-11-01.
       venue and DOI. The user picks one; its BibTeX is added to the
       document's `.bib` (not added again if the DOI is already there) and
       the `@key` replaces the search at the cursor. Built first as a plain
-      catalogue search with no AI; v1.3.0 adds
-      AI to build the search and rank what comes back. Every result is a
+      catalogue search with no AI; a later release adds AI to build the search and rank what comes back. Every result is a
       record the catalogue returned, never an entry Halmos wrote. Shares
-      the DOI lookup's route to a `.bib` entry (v1.2.0). Decide the trigger
+      the DOI lookup's route to a `.bib` entry (v1.4.0). Decide the trigger
       in the spec: typed `@cite` in the editor, an Insert menu item and a
-      palette command. Added 2026-10-31 in v1.3.0; moved here the same day.
+      palette command. Added 2026-10-31 in v1.3.0; moved to v1.2.0 the same day,
+      and to v1.4.0 on 2026-12-04.
+- [ ] **Cite a Halmos article.** Paste the address of an article on the
+      publishing site and get its `.bib` entry, by the DOI lookup's
+      route. The published article then links to the one it cites. Added
+      2026-12-04.
+- [ ] **Release v1.4.0**, once the items above are done and the hosted
+      service serves them. Added 2026-12-04.
+
+## v1.5.0 — Windows
+
+Serves: M1.5
+
+The Windows version, built once the publishing work is done, so one
+client is built and tested while that work changes. Moved from v1.1.0 on
+2026-12-04.
+
+- [ ] **Windows and Linux versions** — [#21](https://github.com/richarc/halmos/issues/21)
+- [ ] **Release v1.5.0**, with auto-update (v1.1.0) extended to Windows.
+      Added 2026-12-04.
+
+## Later — AI help with equations, citations, charts and tables
+
+Not scheduled. These were v1.2.0 to v1.4.0 until 2026-12-04, when
+publishing came first; they get a release number when they are scheduled,
+after v1.5.0. Every AI result is shown before it is inserted, and nothing
+is written into the document without the user accepting it. The AI only
+ever cites what is in the user's `.bib` file or Zotero library, or a real
+record the user finds and picks from a scholarly catalogue, so it cannot
+invent a reference.
+
 - [ ] **LaTeX from a prompt** at the cursor, shown rendered before it is
       inserted.
       *Moved to v1.2.0 on 2026-11-01*: the first AI feature.
@@ -166,8 +250,7 @@ accepting it. Reordered 2026-11-01.
         section, survived or not), for a co-author, supervisor or editor.
       - The user can edit the record, so it is not tamper-proof evidence,
         and Halmos never says it is.
-      Open: manual logging and the statement need no AI back end, so they
-      could ship before v1.2.0; which publishers' policies to template
+      Open: manual logging and the statement need no AI back end, so they could ship before the AI features; which publishers' policies to template
       first; whether the paste prompt helps or nags. Check each publisher's
       current policy wording before writing its template.
       *Moved to v1.2.0 on 2026-11-01*: with the first AI feature. Templates
@@ -183,19 +266,6 @@ accepting it. Reordered 2026-11-01.
       on the portal. The portal reports the usage; the editor holds no
       limits or prices of its own.
       *Moved to v1.2.0 on 2026-11-01*: with the first AI feature.
-- [ ] **Release v1.2.0**, once the items above are done and the portal
-      serves them: the editor calls what the portal must already serve.
-      Drops the `nopaid` tag. Added 2026-11-01.
-
-## v1.3.0 — Knowing what to cite
-
-Serves: M1.3
-
-Points out what needs a citation and finds it. The AI only ever cites
-what is in the user's `.bib` file or Zotero library, or a real record the
-user finds and picks from a scholarly catalogue, so it cannot invent a
-reference. Was v1.4.0 until 2026-11-01.
-
 - [ ] **Uncited-claim check.** Point out statements that look like they
       need a citation. Suggests, never writes.
       *Moved to v1.3.0 on 2026-11-01*: first in this release.
@@ -203,22 +273,13 @@ reference. Was v1.4.0 until 2026-11-01.
       library: the highlighted text if there is a selection, otherwise the
       sentence or paragraph around the cursor. Each suggestion comes with the
       reason it fits. The user chooses what to insert.
-- [ ] **`@cite` search ranked by AI.** The v1.2.0 search, with the AI
+- [ ] **`@cite` search ranked by AI.** The v1.4.0 search, with the AI
       turning the description into a better search and ranking what comes
       back. Results stay records the catalogue returned, never an entry the
       AI wrote. Added 2026-10-31.
 - [ ] **Search the PDFs in the user's Zotero library** to find where a
       source supports a claim. Decide whether the index is built locally or
       on the server; unpublished work and licensed PDFs argue for local.
-
-## v1.4.0 — Charts, tables and sharing
-
-Serves: M1.4
-
-AI help with charts, diagrams and tables, shown before it is inserted, and
-publishing a document to share it. Was in v1.2.0 (publishing) and v1.3.0
-(charts and tables) until 2026-11-01.
-
 - [ ] **Chart from a prompt.** Describe the chart and the data; the result
       is a Vega-Lite spec that opens in the existing chart builder
       (`readSpec`) for editing. If the builder cannot model the spec, say so
@@ -233,19 +294,6 @@ publishing a document to share it. Was in v1.2.0 (publishing) and v1.3.0
       *Added 2026-11-01.*
 - [ ] **Table from pasted text** (a copied spreadsheet range, a PDF table),
       opened in the table builder.
-      *Moved to v1.4.0 on 2026-11-01*: after the citation work.
-- [ ] **Publish a document to share it.** Added 2026-10-28; details at
-      planning. A **Publish** button sends the document to the portal,
-      which hosts it at a link the user can send to colleagues or friends.
-      It needs Connect. Republishing updates the same
-      link; the user can unpublish. The contract change comes first, and
-      the portal serves it before this release. Moved from v1.1.0 on
-      2026-10-31.
-      Open at planning: what is sent (rendered HTML, or the Markdown with
-      its `.bib`, images and data files for the portal to render); where
-      Publish lives (File menu, toolbar, palette); how the editor shows a
-      document's link and whether it is out of date; and what is kept in
-      the document or beside it.
       *Moved to v1.4.0 on 2026-11-01*: after the citation work.
 
 ## Backlog (unscheduled)
