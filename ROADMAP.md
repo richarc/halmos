@@ -78,9 +78,10 @@ for this release have shipped (see CHANGELOG.md, v0.15.0).
       catalogue code into `internal/`: their tests share stand-ins with
       the main package, which needs a choice of approach first (now in the
       Backlog).
-- [ ] **Release v1.0.0**, once the items above are done: a notarized
+- [x] **Release v1.0.0**, once the items above are done: a notarized
       universal build with the `nopaid` tag, published on GitHub, and the
-      update feed announcing it. Added 2026-11-03.
+      update feed announcing it. Added 2026-11-03. Done 2026-12-05:
+      v1.0.0 is published and the feed announces it.
 
 ## v1.1.0 — Accounts and free export
 
