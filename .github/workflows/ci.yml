@@ -99,8 +99,8 @@ jobs:
       - name: Tests
         run: go test -race ./. ./internal/...
 
-      # As release builds compile it: without the paid features (nopaid tag,
-      # paidfeatures_off.go), so both settings of the switch are tested.
+      # As release builds compile it: without subscriptions (nopaid tag,
+      # subscriptions_off.go), so both settings of the switch are tested.
       - name: Tests (release build tags)
         run: go test -tags nopaid ./. ./internal/...
 
