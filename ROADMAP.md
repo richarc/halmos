@@ -19,95 +19,19 @@ v1.2.0 the editor publishes a document to the web as an article, on a
 publishing site for academic and technical writing; the releases below
 were reordered around that.
 
-## v1.0.0 — Production
-
-Serves: M1.0
-
-A signed, notarized editor anyone can download, with the licence notices
-it owes. The documentation site, the new start screen and the design system
-for this release have shipped (see CHANGELOG.md, v0.15.0).
-
-- [x] **Third-party licence notices in the app.** The MIT, BSD and ISC
-      licences of the bundled libraries (about 260: CodeMirror, markdown-it,
-      KaTeX, Mermaid, Vega and their dependencies) require their copyright
-      and licence text to travel with every copy. `bundle:licences` ships
-      only LICENSE, NOTICE, citeproc-js and the CSL licence, and the build
-      strips the licence comments from the bundle. Generate one
-      third-party licences file during the frontend build (a licence plugin
-      for Vite), copy it in with `bundle:licences`, and optionally add
-      Help → Acknowledgements to open it. Also correct NOTICE, which says
-      these dependencies "are credited in README.md": a credit is not the
-      licence text. Done 2026-11-01: `frontend/scripts/notices` writes
-      `THIRD-PARTY-NOTICES.txt` from what the build bundles (181
-      components, the Go modules included), shown at Help →
-      Acknowledgements, which replaces Help → Licences. Spec and plan
-      `2026-11-01-third-party-notices`.
-- [x] **Bookmarks and document properties in the exported PDF.** Export
-      PDF… writes a PDF with no outline and no title or author, because
-      WebKit's printing adds neither. Add a bookmark for each heading (the
-      sidebar outline in Preview and Acrobat, which a long thesis needs)
-      and set the title and author from the frontmatter. Bookmarks need the
-      page each heading landed on, which only the finished PDF knows: on
-      macOS, find each heading's text in it with PDFKit. Write the outline
-      and properties in Go with pdfcpu (Apache-2.0, pure Go) rather than
-      PDFKit, so the Windows version (v1.5.0) can reuse that step; check
-      first that pdfcpu writes nested bookmarks and keeps the links and
-      searchable text WebKit produced. Added 2026-10-30. Done 2026-11-01:
-      pdfcpu v0.16.4 passed those checks (165 pages: 3% larger, 40 ms);
-      headings are matched against whole lines of the unstamped pages,
-      skipping the contents list's entries, with maths as bounded gaps.
-      Citations and cross-references in a heading are not matched yet.
-      Spec and plan `2026-11-01-pdf-outline`.
-- [x] **Pre-1.0 clean-up.** An architecture review on 2026-10-30 found the
-      code in good shape (vet clean, no races, 78% Go coverage, all calls
-      through generated bindings) and listed 20 fixes to make before the
-      1.0 freeze, plus `release` refusing a working tree that is not clean
-      or not at the tag (added 2026-10-31). Small defects: Show in Finder leaves a process behind, a
-      shared error value, a test double in the app, the bibliography reader
-      accepting any file, Print finding the wrong window, and `wails3 dev`
-      building a production binary. Then Wails v3.0.0's own patterns: typed
-      events, `ServiceShutdown`, the v3.0.0 build template ported by hand,
-      one quit path. Then structure: settings changed one field at a time,
-      typed file errors, saving through symlinks with Finder tags kept,
-      settings and the update check as their own services, the Wails-free
-      code in `internal/` packages, `App.svelte`'s event wiring in a module,
-      a Windows compile check in CI, and fuzz tests. Spec
-      `docs/superpowers/specs/2026-10-30-pre1.0-cleanup-design.md`, plan
-      `docs/superpowers/plans/2026-10-30-pre1.0-cleanup.md`. Added
-      2026-10-30. Done 2026-11-01, except moving the portal and style
-      catalogue code into `internal/`: their tests share stand-ins with
-      the main package, which needs a choice of approach first (now in the
-      Backlog).
-- [x] **Release v1.0.0**, once the items above are done: a notarized
-      universal build with the `nopaid` tag, published on GitHub, and the
-      update feed announcing it. Added 2026-11-03. Done 2026-12-05:
-      v1.0.0 is published and the feed announces it.
-
 ## v1.1.0 — Accounts and free export
 
 Serves: M1.1
 
-Auto-update, accounts, and Word and LaTeX export for any connected
-account. Reordered 2026-11-01; the Windows version moved to v1.5.0 on
-2026-12-04.
+Accounts, and Word and LaTeX export for any connected account. Reordered
+2026-11-01; the Windows version moved to v1.5.0 on 2026-12-04, and
+auto-update followed it on 2026-12-05.
 
 The hosted back end was decided 2026-08-28. Pandoc export moved here from
 v0.10.0: the dependency question it turns on below — shell out to a
 user-installed Pandoc, or bundle one — dissolves when the conversion runs on
 a server Halmos controls.
 
-- [ ] **Auto-update.** Moved from v1.0.0 on 2026-10-18. Without
-      something like Sparkle, everyone who downloads a release stays on it
-      until they think to check. Tolerable at first; the main complaint later.
-      One constraint to note now: Sparkle validates that an update is signed by
-      the same team, so if the Developer ID ever changes — an individual
-      enrolment becoming an organization one, say — that needs a transitional
-      release. Cheapest while there are few users.
-      *Status 2026-10-11*: since v0.10.0 Halmos checks a feed
-      (`updates/latest.json`) and tells the user a newer version exists, but
-      downloading and installing it is still manual.
-      *Moved to v1.1.0 on 2026-11-01*: with the Windows version, which needs its own update route. The Windows update
-      route moved to v1.5.0 with it on 2026-12-04.
 - [x] **Accounts and sign-in from the desktop app.** The app learns which
       services the account can use. Sign-in tokens kept in the macOS
       Keychain. The account's back end, the privacy policy and the terms are
@@ -257,7 +181,8 @@ publishing is v1.2.0.
 
 Serves: M1.5
 
-The Windows version, built once the publishing work is done, so one
+The Windows version, and auto-update on the Mac and Windows, built once
+the publishing work is done, so one
 client is built and tested while that work changes. Moved from v1.1.0 on
 2026-12-04.
 
@@ -282,8 +207,21 @@ client is built and tested while that work changes. Moved from v1.1.0 on
       is the requirement; Linux
       ships with it only if it costs little more, otherwise it follows.
 
-- [ ] **Release v1.5.0**, with auto-update (v1.1.0) extended to Windows.
-      Added 2026-12-04.
+- [ ] **Auto-update.** Moved from v1.0.0 on 2026-10-18. Without
+      something like Sparkle, everyone who downloads a release stays on it
+      until they think to check. Tolerable at first; the main complaint later.
+      One constraint to note now: Sparkle validates that an update is signed by
+      the same team, so if the Developer ID ever changes — an individual
+      enrolment becoming an organization one, say — that needs a transitional
+      release. Cheapest while there are few users.
+      *Status 2026-10-11*: since v0.10.0 Halmos checks a feed
+      (`updates/latest.json`) and tells the user a newer version exists, but
+      downloading and installing it is still manual.
+      *Moved to v1.1.0 on 2026-11-01*: with the Windows version, which needs
+      its own update route. *Moved to v1.5.0 on 2026-12-05*: with the
+      Windows version again, so the Mac and Windows get it together.
+- [ ] **Release v1.5.0**, once the items above are done. Added
+      2026-12-04.
 
 ## Later — AI help with equations, citations, charts and tables
 
