@@ -2,7 +2,7 @@
 // /services/convert on the Halmos portal; hermesportal
 // docs/api/device-flow.md §3). Everything the service would refuse is caught
 // here first where it can be, because a refusal the document caused is
-// charged to the person's seat.
+// counted against the person's limits.
 
 import type { PageFurniture } from './pageFurniture'
 import { parseFrontmatter } from './frontmatter'

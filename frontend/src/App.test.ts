@@ -123,6 +123,7 @@ const { PortalService, SIGNED_IN } = vi.hoisted(() => {
   const SIGNED_IN = {
     signedIn: true, email: 'c@x.com', organisation: '', seatSource: 'complimentary', seatStatus: 'active',
     deviceName: 'Mac · ABCD', pricingURL: 'https://www.halmoseditor.com/pricing', error: null,
+    subscriptions: true,
   }
   return {
     SIGNED_IN,
@@ -3756,10 +3757,20 @@ describe('Word and LaTeX export', () => {
     listeners['menu:export-pandoc']({ data: 'docx' })
     await vi.waitFor(() => expect(dialog(target, 'Halmos subscription')).not.toBeNull())
     const d = dialog(target, 'Halmos subscription')!
-    expect(d.textContent).toContain('Word and LaTeX export need a Halmos subscription.')
+    expect(d.textContent).toContain("This account can't use that service yet.")
     buttonByText(d, 'See Plans')!.click()
     expect(PortalService.OpenPortalURL).toHaveBeenCalledWith('https://www.halmoseditor.com/pricing')
     expect(PortalService.SignOut).not.toHaveBeenCalled()
+  })
+
+  // A release build: Go drops the pricing URL, so there is no plans alert.
+  it('toasts a 402 with no pricing URL and opens no alert', async () => {
+    const { target } = await openPaper()
+    PortalService.ChooseExportPath.mockResolvedValueOnce('/tmp/out/paper.docx')
+    PortalService.Export.mockResolvedValueOnce({ status: 402, code: 'no_seat' })
+    listeners['menu:export-pandoc']({ data: 'docx' })
+    await vi.waitFor(() => expect(target.querySelector('.toast')?.textContent).toBe("This account can't use that service yet."))
+    expect(dialog(target, 'Halmos subscription')).toBeNull()
   })
 
   it('does not send when a check fails', async () => {

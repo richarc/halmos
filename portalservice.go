@@ -32,6 +32,9 @@ type PortalService struct {
 	// today is {date} in exported Word and LaTeX: the Mac's long date, as
 	// Export PDF writes it. Replaced in tests.
 	today func() string
+	// subscriptions is the build's switch (subscriptions_on.go). Without it
+	// no seat or pricing data reaches the frontend. Replaced in tests.
+	subscriptions bool
 
 	// mu guards the pairing in progress. gen counts StartPairing and
 	// CancelPairing calls, so a start that was cancelled or overtaken while
@@ -58,7 +61,7 @@ func NewPortalService() *PortalService {
 }
 
 func newPortalServiceWith(auth *portalAuth, emit func(string, any), openURL func(string) error) *PortalService {
-	return &PortalService{auth: auth, emit: emit, openURL: openURL, today: localLongDate, run: runCommand}
+	return &PortalService{auth: auth, emit: emit, openURL: openURL, today: localLongDate, run: runCommand, subscriptions: subscriptions}
 }
 
 // errMisconfigured is a new value each time, so a caller that sets a field
@@ -78,6 +81,9 @@ type AccountInfo struct {
 	// PricingURL is the portal's pricing page, for "No subscription".
 	PricingURL string       `json:"pricingURL"`
 	Error      *PortalError `json:"error"`
+	// Subscriptions says whether this build shows subscriptions. Without
+	// them SeatSource, SeatStatus and PricingURL are always empty.
+	Subscriptions bool `json:"subscriptions"`
 }
 
 type meResponse struct {
@@ -99,6 +105,20 @@ type meResponse struct {
 // Account reads GET /me. Which seat pays can change between calls, so it is
 // read each time rather than cached.
 func (s *PortalService) Account() AccountInfo {
+	return s.forBuild(s.account())
+}
+
+// forBuild stamps the build's switch on info and, without subscriptions,
+// drops what only they show.
+func (s *PortalService) forBuild(info AccountInfo) AccountInfo {
+	info.Subscriptions = s.subscriptions
+	if !s.subscriptions {
+		info.SeatSource, info.SeatStatus, info.PricingURL = "", "", ""
+	}
+	return info
+}
+
+func (s *PortalService) account() AccountInfo {
 	if s.auth == nil {
 		return AccountInfo{Error: errMisconfigured()}
 	}
@@ -345,6 +365,16 @@ type convertFurniture struct {
 // Export converts the document and writes the result to path, atomically,
 // like a save. It returns nil on success.
 func (s *PortalService) Export(path string, req ConvertRequest) *PortalError {
+	perr := s.export(path, req)
+	// Without subscriptions a 402 offers no plans: the frontend opens the
+	// plans alert only with a pricing URL.
+	if perr != nil && !s.subscriptions {
+		perr.PricingURL = ""
+	}
+	return perr
+}
+
+func (s *PortalService) export(path string, req ConvertRequest) *PortalError {
 	if s.auth == nil {
 		return errMisconfigured()
 	}

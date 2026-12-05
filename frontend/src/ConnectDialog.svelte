@@ -26,9 +26,9 @@
 
   const intro = $derived(
     purpose === 'docx'
-      ? 'Export to Word uses your Halmos account. Connect this Mac?'
+      ? 'Export to Word uses a free Halmos account. Connect this Mac?'
       : purpose === 'latex'
-        ? 'Export to LaTeX uses your Halmos account. Connect this Mac?'
+        ? 'Export to LaTeX uses a free Halmos account. Connect this Mac?'
         : 'Connect this Mac to your Halmos account?',
   )
 </script>
@@ -37,6 +37,7 @@
   {#if state?.kind === 'ask'}
     <p>{intro}</p>
     <p class="dialog-hint">Your browser opens halmoseditor.com, where you sign in and approve this Mac.</p>
+    {#if purpose}<p class="dialog-hint">The document is converted on halmoseditor.com and not kept.</p>{/if}
   {:else if state?.kind === 'starting'}
     <p class="dialog-hint">Asking halmoseditor.com for a code…</p>
   {:else if state?.kind === 'waiting'}

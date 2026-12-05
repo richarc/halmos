@@ -34,11 +34,11 @@
   {#if account === null}
     <p class="dialog-hint">Reading your account…</p>
   {:else if !account.signedIn}
-    <p>Not connected. Word and LaTeX export use your Halmos account.</p>
+    <p>Not connected. Word and LaTeX export use a free Halmos account.</p>
   {:else}
     <dl class="account-details">
       {#if account.email}<dt>Signed in as</dt><dd>{account.email}</dd>{/if}
-      {#if !problem}<dt>Subscription</dt><dd>{seatLabel(account)}</dd>{/if}
+      {#if account.subscriptions && !problem}<dt>Subscription</dt><dd>{seatLabel(account)}</dd>{/if}
       <dt>This Mac</dt><dd>{account.deviceName}</dd>
     </dl>
     {#if problem}<p>{problem}</p>{/if}
@@ -50,7 +50,7 @@
   {#snippet footer()}
     {#if account?.signedIn}
       <button class="dialog-alt" onclick={onsignout}>Sign Out</button>
-      {#if !account.seatSource && !problem && account.pricingURL}
+      {#if account.subscriptions && !account.seatSource && !problem && account.pricingURL}
         <button onclick={() => onplans(account.pricingURL)}>See Plans</button>
       {/if}
       <button class="primary" onclick={onclose}>Done</button>

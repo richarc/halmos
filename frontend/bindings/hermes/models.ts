@@ -19,6 +19,12 @@ export interface AccountInfo {
      */
     "pricingURL": string;
     "error": PortalError | null;
+
+    /**
+     * Subscriptions says whether this build shows subscriptions. Without
+     * them SeatSource, SeatStatus and PricingURL are always empty.
+     */
+    "subscriptions": boolean;
 }
 
 /**

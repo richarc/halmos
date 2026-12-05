@@ -426,16 +426,13 @@ remembered between sessions.
 
 ## Exporting to Word and LaTeX
 
-Not in the released app yet: these come with Halmos accounts in v1.1.0.
-Until then the menus have no Account… and no Word or LaTeX export, and
-development builds still show them.
-
 **Export → Export Word…** and **Export → Export LaTeX…** send the document to
 halmoseditor.com, where Pandoc converts it with the document's citation style;
-nothing is installed on the Mac. They need a Halmos account: the first export
-connects this Mac to it through the browser, and **Halmos Editor → Account…**
-shows the connection and the subscription. The sign-in is kept in the macOS
-Keychain. The document is processed and not kept on the server.
+nothing is installed on the Mac. They need a free Halmos account and an
+internet connection: the first export connects this Mac to it through the
+browser, and **Halmos Editor → Account…** shows the connection. The sign-in is
+kept in the macOS Keychain. The document is processed and not kept on the
+server.
 
 ---
 

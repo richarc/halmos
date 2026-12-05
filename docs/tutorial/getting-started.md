@@ -213,6 +213,7 @@ do, including your own.
   starter for an article, a thesis and more.
 - **Format → Citation Style → Find a Style…** finds the style your journal
   asks for, from over 10,000.
-- **Export** makes a PDF or a web page.
+- **Export** makes a PDF or a web page, and, with a free Halmos account, a
+  Word or LaTeX file.
 - The guides at [halmoseditor.com/guides](https://www.halmoseditor.com/guides)
   cover everything else.

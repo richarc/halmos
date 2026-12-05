@@ -48,8 +48,9 @@ func TestServiceAccountMe(t *testing.T) {
 			`"seat":{"id":7,"source":"complimentary","status":"active"},"device":{"id":42,"name":"Mac · ABCD"}}`, nil}},
 	})
 	s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
+	s.subscriptions = true
 	got := s.Account()
-	want := AccountInfo{SignedIn: true, Email: "c@x.com", Organisation: "Acme", SeatSource: "complimentary", SeatStatus: "active", DeviceName: "Mac · ABCD", PricingURL: f.srv.URL + "/pricing"}
+	want := AccountInfo{SignedIn: true, Email: "c@x.com", Organisation: "Acme", SeatSource: "complimentary", SeatStatus: "active", DeviceName: "Mac · ABCD", PricingURL: f.srv.URL + "/pricing", Subscriptions: true}
 	if got != want {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
@@ -69,6 +70,96 @@ func TestServiceAccountReauthIsSignedOut(t *testing.T) {
 	s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
 	if got := s.Account(); got.SignedIn || got.Error != nil {
 		t.Errorf("got %+v, want signed out", got)
+	}
+}
+
+const meWithSeat = `{"user":{"email":"c@x.com"},"organisation":{"name":"Acme","slug":"acme"},` +
+	`"seat":{"id":7,"source":"complimentary","status":"active"},"device":{"id":42,"name":"Mac · ABCD"}}`
+
+// Every AccountInfo says whether this build shows subscriptions, the early
+// returns included: otherwise a development build reading a signed-out or
+// offline account would turn the plans alert off.
+func TestServiceAccountCarriesSubscriptionsOnEveryPath(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		paths := map[string]func() *PortalService{
+			"misconfigured": func() *PortalService { return &PortalService{} },
+			"no credential": func() *PortalService {
+				s, _ := newTestPortalService(t, newFakePortal(t, nil), &memoryStore{})
+				return s
+			},
+			"reauth": func() *PortalService {
+				f := newFakePortal(t, map[string][]fakeResp{"/token": {{400, `{"error":"invalid_grant"}`, nil}}})
+				s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
+				return s
+			},
+			"server error": func() *PortalService {
+				f := newFakePortal(t, map[string][]fakeResp{
+					"/token": {{200, tokenBody("a1", "r2"), nil}},
+					"/me":    {{500, `{"error":"server_error","error_description":"x"}`, nil}},
+				})
+				s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
+				return s
+			},
+			"bad json": func() *PortalService {
+				f := newFakePortal(t, map[string][]fakeResp{
+					"/token": {{200, tokenBody("a1", "r2"), nil}},
+					"/me":    {{200, `not json`, nil}},
+				})
+				s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
+				return s
+			},
+			"signed in": func() *PortalService {
+				f := newFakePortal(t, map[string][]fakeResp{
+					"/token": {{200, tokenBody("a1", "r2"), nil}},
+					"/me":    {{200, meWithSeat, nil}},
+				})
+				s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
+				return s
+			},
+		}
+		for name, mk := range paths {
+			s := mk()
+			s.subscriptions = on
+			if got := s.Account(); got.Subscriptions != on {
+				t.Errorf("%s, subscriptions %v: got %+v", name, on, got)
+			}
+		}
+	}
+}
+
+func TestServiceAccountWithoutSubscriptionsSendsNoSeat(t *testing.T) {
+	f := newFakePortal(t, map[string][]fakeResp{
+		"/token": {{200, tokenBody("a1", "r2"), nil}},
+		"/me":    {{200, meWithSeat, nil}},
+	})
+	s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
+	s.subscriptions = false
+	got := s.Account()
+	want := AccountInfo{SignedIn: true, Email: "c@x.com", Organisation: "Acme", DeviceName: "Mac · ABCD"}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestServiceExportWithoutSubscriptionsDropsPricingURL(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		f := newFakePortal(t, map[string][]fakeResp{
+			"/token":            {{200, tokenBody("a1", "r2"), nil}},
+			"/services/convert": {{402, `{"error":"no_seat","error_description":"x","pricing_url":"https://example.com/pricing"}`, nil}},
+		})
+		s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
+		s.subscriptions = on
+		perr := s.Export(filepath.Join(t.TempDir(), "paper.docx"), ConvertRequest{Format: "docx", Markdown: "# Hi"})
+		if perr == nil || perr.Code != "no_seat" {
+			t.Fatalf("subscriptions %v: got %+v, want no_seat", on, perr)
+		}
+		want := ""
+		if on {
+			want = "https://example.com/pricing"
+		}
+		if perr.PricingURL != want {
+			t.Errorf("subscriptions %v: PricingURL %q, want %q", on, perr.PricingURL, want)
+		}
 	}
 }
 
@@ -119,6 +210,7 @@ func TestServiceExportErrorPassesThrough(t *testing.T) {
 		"/services/convert": {{402, `{"error":"no_seat","pricing_url":"https://p/pricing"}`, nil}},
 	})
 	s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
+	s.subscriptions = true // without them the pricing URL is dropped (TestServiceExportWithoutSubscriptionsDropsPricingURL)
 	out := filepath.Join(t.TempDir(), "paper.docx")
 	perr := s.Export(out, ConvertRequest{Format: "docx", Markdown: "x"})
 	if perr == nil || perr.Code != "no_seat" || perr.PricingURL != "https://p/pricing" {
