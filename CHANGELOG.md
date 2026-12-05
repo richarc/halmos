@@ -7,11 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-05
+
+### Added
+
+- Export PDF… writes bookmarks and document properties. Each heading gets a
+  bookmark, nested as the headings are, so Preview and Acrobat show the
+  document's outline in their sidebar. The PDF's title and author come from
+  the frontmatter. A heading that contains a citation or a cross-reference
+  is not bookmarked yet.
+- Help → Acknowledgements lists every open-source component in the app; a
+  row opens to its copyright and licence text. It replaces Help → Licences.
+  Show Licence Files in Finder opens the licence texts, which travel inside
+  the app with `THIRD-PARTY-NOTICES.txt`.
+- An exported HTML file carries KaTeX's licence notice.
+
 ### Changed
 
 - The Getting Started tutorial opens with a Formatting section: headings,
   bold, italics and lists, each tried with its shortcut on a line in the
   tutorial itself.
+- Saving a document that is a symbolic link writes to the file it points
+  to, and the link stays a link. Finder tags and other extended attributes
+  are kept across a save.
+- When a file cannot be opened, saved or read as a bibliography, the
+  message says why: not found, no permission, already exists, or not a
+  `.bib` file.
+- `bibliography:` reads only `.bib` files.
+
+### Fixed
+
+- Changing a setting from the menu no longer overwrites another setting
+  changed at the same moment.
+- File → Print… no longer picks the wrong window.
+- Show in Finder no longer leaves a process behind.
 
 ## [0.16.1] - 2026-10-29
 
