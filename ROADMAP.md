@@ -50,7 +50,7 @@ for this release have shipped (see CHANGELOG.md, v0.15.0).
       page each heading landed on, which only the finished PDF knows: on
       macOS, find each heading's text in it with PDFKit. Write the outline
       and properties in Go with pdfcpu (Apache-2.0, pure Go) rather than
-      PDFKit, so the Windows version (v1.1.0) can reuse that step; check
+      PDFKit, so the Windows version (v1.5.0) can reuse that step; check
       first that pdfcpu writes nested bookmarks and keeps the links and
       searchable text WebKit produced. Added 2026-10-30. Done 2026-11-01:
       pdfcpu v0.16.4 passed those checks (165 pages: 3% larger, 40 ms);
@@ -504,7 +504,7 @@ Ideas noted along the way, not yet committed to a release:
   - Split `DocumentService` (37 methods over 9 concerns). A refactor, no
     defect.
   - A diagnostics log, so a user can send one with a support request.
-    Plan it with the Windows version in v1.1.0.
+    Plan it with the Windows version in v1.5.0.
   - Type the Go → JS events and pin the remaining Go/TS constants with
     tests, as the existing ones are.
   - Editing a citation reformats every citation (186 ms at 200); use
