@@ -456,14 +456,25 @@ theme on a white page, in the body font you chose. The save panel opens in the
 document's folder, and export waits for charts to finish drawing. Large
 images make a large file.
 
-Word and LaTeX export come with Halmos accounts, which are not open yet: the
-released app does not have them. When they arrive,
+**File → Print…** (⌘P) opens the system print panel.
+
+### Word, LaTeX and your Halmos account
+
+A Halmos account is free, and it is what Word and LaTeX export use. To connect
+this Mac, start a Word or LaTeX export, or choose
+**Halmos Editor → Account…** and click **Connect**. Halmos shows a code and
+opens halmoseditor.com in your browser. Sign in, or create an account, check
+the code matches, and approve this Mac. A confirmation email follows.
+
+**Halmos Editor → Account…** shows the account and this Mac. **Sign Out**
+there forgets the connection on this Mac; to remove the Mac from your
+account, sign it out on halmoseditor.com. The sign-in is kept in the macOS
+Keychain.
+
 **Export → Export Word…** and **Export → Export LaTeX…** convert the document
 with Pandoc on halmoseditor.com, with citations and the reference list in the
-document's citation style. They need a Halmos account with a subscription: the
-first time, Halmos shows a code and opens halmoseditor.com in your browser,
-where you sign in and approve this Mac. **Halmos Editor → Account…** shows
-which account this Mac is connected to.
+document's citation style. They need a free Halmos account and an internet
+connection.
 
 - The document, the cited part of its bibliography, its citation style and,
   for Word, its images are sent to halmoseditor.com, converted, and not kept.
@@ -471,8 +482,6 @@ which account this Mac is connected to.
 - LaTeX gets no images: the `.tex` names them by their paths, so save it in
   the document's folder, beside them.
 - Raw HTML and raw LaTeX in the document come out as text.
-
-**File → Print…** (⌘P) opens the system print panel.
 
 ### Quick Look in Finder
 
