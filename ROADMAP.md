@@ -130,11 +130,10 @@ a server Halmos controls.
       Pandoc resolves the citations. Charts, diagrams and SVG go as PNG.
       Citations in the `.docx` are plain text, not live fields: that is
       the separate item below.
-- [ ] **Word and LaTeX export for any connected account.** Added
+- [x] **Word and LaTeX export for any connected account.** Added
       2026-11-01. Release builds show Connect and Export Word…/LaTeX… from
       v1.1.0; the portal serves conversion to any connected device. Narrow
-      the `nopaid` tag to the account parts not yet live, which v1.2.0
-      drops. The
+      the `nopaid` tag to subscriptions, which go when payment ships. The
       export guide and Getting Started say export needs a free account and
       an internet connection, and that documents are converted and not
       kept. Pandoc stays on the server for now: bundling it locally means
@@ -144,6 +143,9 @@ a server Halmos controls.
       users ask for offline export. Getting Started, which still says
       export needs a subscription, gains a section on connecting; the
       button is called **Connect**, as the site's welcome page says.
+      Done 2026-12-05: release builds show Account…, Export Word… and
+      Export LaTeX…; `nopaid` hides only subscriptions (`subscriptions`);
+      the guide says how to connect. Spec and plan `2026-12-05-free-export`.
 - [ ] **Contributor licence agreement** before accepting outside pull
       requests. Today every commit is the author's, so the licence of future
       versions can still be changed; outside contributions without an
