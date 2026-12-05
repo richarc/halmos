@@ -36,12 +36,9 @@ export function messageFor(err: PortalError, _format: ExportFormat): { text: str
   switch (err.code) {
     case 'no_seat':
     case 'subscription_inactive':
-      return { text: 'Word and LaTeX export need a Halmos subscription.', action: 'pricing' }
+      return { text: "This account can't use that service yet.", action: 'pricing' }
     case 'past_due':
-      return {
-        text: "Your Halmos subscription's payment failed. Update the payment method to keep exporting.",
-        action: 'billing',
-      }
+      return { text: "This account's payment needs attention on halmoseditor.com.", action: 'billing' }
     case 'reauth':
     case 'signed_out':
       return { text: 'This Mac is no longer connected to your Halmos account.', action: 'connect' }

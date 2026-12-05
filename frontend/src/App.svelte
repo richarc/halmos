@@ -918,7 +918,7 @@
   // Export → Export Word… / Export LaTeX…. The document is converted by Pandoc
   // on the Halmos portal (PortalService.Export); everything sent is built
   // here from what the editor holds, and checked first, because a refusal
-  // the document caused is charged to the person's seat. The first export on
+  // the document caused is counted against the person's limits. The first export on
   // a Mac that is not connected asks to connect, then carries on.
   async function exportPandoc(format: ExportFormat) {
     if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return

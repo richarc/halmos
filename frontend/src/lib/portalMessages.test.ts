@@ -4,10 +4,10 @@ import { messageFor, problemMessage } from './portalMessages'
 const err = (code: string, extra: Record<string, unknown> = {}) => ({ status: 0, code, ...extra })
 
 describe('messageFor', () => {
-  it('offers plans for a missing or inactive subscription', () => {
+  it('offers plans when the account has no seat for the service', () => {
     for (const code of ['no_seat', 'subscription_inactive']) {
       expect(messageFor(err(code), 'docx')).toEqual({
-        text: 'Word and LaTeX export need a Halmos subscription.',
+        text: "This account can't use that service yet.",
         action: 'pricing',
       })
     }
@@ -15,9 +15,19 @@ describe('messageFor', () => {
 
   it('sends a failed payment to billing', () => {
     expect(messageFor(err('past_due'), 'docx')).toEqual({
-      text: "Your Halmos subscription's payment failed. Update the payment method to keep exporting.",
+      text: "This account's payment needs attention on halmoseditor.com.",
       action: 'billing',
     })
+  })
+
+  // Release builds have no subscriptions, and any message can reach them.
+  it('never mentions a subscription or a plan', () => {
+    const codes = ['no_seat', 'subscription_inactive', 'past_due', 'reauth', 'signed_out', 'rate_limited', 'busy',
+      'service_unavailable', 'network', 'misconfigured', 'keychain', 'write_failed', 'conversion_failed',
+      'invalid_request', 'payload_too_large', 'unknown']
+    for (const code of codes) {
+      expect(messageFor(err(code), 'docx').text).not.toMatch(/subscription|plan\b/i)
+    }
   })
 
   it('asks to connect again when the device was signed out', () => {
