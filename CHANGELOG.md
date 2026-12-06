@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-06
+
+### Added
+
+- Connect pairs Halmos with a free Halmos account. Halmos Editor → Account…
+  shows the connection and the account, and signs out.
+- File → Export Word… and Export LaTeX… convert the document on Halmos's
+  server, with citations, figures, charts and diagrams. Export needs a
+  connected account and an internet connection; the document is converted
+  and not kept.
+
+### Changed
+
+- The guide and the Getting Started tutorial say how to connect and what
+  export needs.
+
 ## [1.0.0] - 2026-12-05
 
 ### Added
