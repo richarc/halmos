@@ -274,7 +274,7 @@ Ideas noted along the way, not yet committed to a release:
   Noted 2026-11-01.
 - **Word export keeps working citations**, so co-authors can edit the
   `.docx` without breaking references. Moved from v1.1.0 on 2026-10-31:
-  it matters most once review is a loop (v1.1.0's review import), and
+  it matters most once review is a loop (review import, below), and
   it invites co-authors to treat the Word file as the master copy.
   *Moved to the backlog on 2026-11-01.*
 - **Import review changes from a returned Word document.** Added
@@ -377,7 +377,7 @@ Ideas noted along the way, not yet committed to a release:
     v0.15.0 security fixes guard against; do it before the AI features
     put model output in the page.
   - Split `App.svelte` (1,945 lines; the guard against acting while a
-    dialog is open is copied 18 times) before v1.1.0 adds more dialogs.
+    dialog is open is copied 18 times) before v1.2.0 adds more dialogs.
   - Split `DocumentService` (37 methods over 9 concerns). A refactor, no
     defect.
   - A diagnostics log, so a user can send one with a support request.
