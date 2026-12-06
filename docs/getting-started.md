@@ -481,6 +481,11 @@ connection.
 - Word gets charts and diagrams as pictures, as the preview draws them.
 - LaTeX gets no images: the `.tex` names them by their paths, so save it in
   the document's folder, beside them.
+- The `.tex` compiles with pdflatex, XeLaTeX or LuaLaTeX, including accented
+  names, dashes, maths symbols such as ≤ and ∞, and Greek letters in the
+  text. For Cyrillic, Hebrew, Chinese or other non-Latin text, use XeLaTeX or
+  LuaLaTeX and choose a main font that has those letters: the default font
+  has none, and they are left out without an error.
 - Raw HTML and raw LaTeX in the document come out as text.
 
 ### Quick Look in Finder
