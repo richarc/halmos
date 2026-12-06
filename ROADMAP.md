@@ -70,10 +70,6 @@ a server Halmos controls.
       Done 2026-12-05: release builds show Account…, Export Word… and
       Export LaTeX…; `nopaid` hides only subscriptions (`subscriptions`);
       the guide says how to connect. Spec and plan `2026-12-05-free-export`.
-- [ ] **Contributor licence agreement** before accepting outside pull
-      requests. Today every commit is the author's, so the licence of future
-      versions can still be changed; outside contributions without an
-      agreement would remove that option.
 - [ ] **Release v1.1.0**, once the items above are done and the portal
       serves conversion to any connected account: the editor calls what the
       portal must already serve. Before cutting it, check that signed builds
@@ -314,6 +310,11 @@ invent a reference.
 
 Ideas noted along the way, not yet committed to a release:
 
+- **Contributor licence agreement** before accepting outside pull
+  requests. Moved out of v1.1.0 and deferred indefinitely on 2026-12-06.
+  Today every commit is the author's, so the licence of future versions
+  can still be changed; outside contributions without an agreement would
+  remove that option.
 - **Move the portal and style catalogue code into `internal/`.** Left over
   from the pre-1.0 clean-up (v1.0.0): their tests share stand-ins with the
   main package, so choose how to split those first. Noted 2026-11-03.
