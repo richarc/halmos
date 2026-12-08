@@ -36,8 +36,10 @@ right" until 2026-12-04; that work is in v1.4.0 and "Later" below.
       Added 2026-10-28 as "Publish a document to share it", a link to
       send to colleagues; redirected 2026-12-04 to public articles and
       moved here from v1.4.0.
-      Open at planning: what is sent (rendered HTML, or the Markdown with
-      its `.bib`, images and data files for the site to render); where
+      Decided 2026-12-07: the editor sends the rendered preview as HTML,
+      without its title block, with its images as files and the
+      article's details (title, authors, abstract, licence, cited
+      references) as structured data. Open at planning: where
       Publish lives (File menu, toolbar, palette); and what is kept in
       the document or beside it (the article's address and identity, so
       a renamed or copied file republishes to the right place).
@@ -49,7 +51,11 @@ right" until 2026-12-04; that work is in v1.4.0 and "Later" below.
       2026-12-04.
 - [ ] **Published status.** The editor shows that a document is
       published, its address, and whether the document has changed since
-      it was last published. Added 2026-12-04.
+      it was last published. Each publish after the first is a new
+      version of the article, with an optional note on what changed;
+      the editor shows which version is live, and when the site has
+      taken an article or a version down, what it says about why. Added
+      2026-12-04.
 - [ ] **Release v1.2.0**, once the items above are done and the site
       serves them: the editor calls what the site must already serve.
       Added 2026-12-04.
@@ -103,7 +109,9 @@ publishing is v1.2.0.
       and to v1.4.0 on 2026-12-04.
 - [ ] **Cite a Halmos article.** Paste the address of an article on the
       publishing site and get its `.bib` entry, by the DOI lookup's
-      route. The published article then links to the one it cites. Added
+      route. The published article then links to the one it cites. The
+      address of one version cites that version; the reference check
+      warns when a cited version has been superseded. Added
       2026-12-04.
 - [ ] **Release v1.4.0**, once the items above are done and the hosted
       service serves them. Added 2026-12-04.
