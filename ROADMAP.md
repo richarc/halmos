@@ -35,7 +35,11 @@ right" until 2026-12-04; that work is in v1.4.0 and "Later" below.
       change comes first, and the site serves it before this release.
       Contract agreed 2026-12-08: the editor adds up a publish before
       sending it (32 MiB in all, 8 MiB of HTML) and says which part to
-      shrink. Added 2026-10-28 as "Publish a document to share it", a link to
+      shrink. From 2026-12-08 the site serves the handle page: a publish
+      answered `handle_required` opens its `action_url`, and the editor
+      can say before it opens what a handle is (3 to 30 of `a-z`, `0-9`
+      and `-`, with a letter, as `docs/api/publish.md` gives it).
+      Added 2026-10-28 as "Publish a document to share it", a link to
       send to colleagues; redirected 2026-12-04 to public articles and
       moved here from v1.4.0.
       Decided 2026-12-07: the editor sends the rendered preview as HTML,
