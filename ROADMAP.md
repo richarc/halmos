@@ -55,16 +55,22 @@ right" until 2026-12-04; that work is in v1.4.0 and "Later" below.
       Decided 2026-12-07: the editor sends the rendered preview as HTML,
       without its title block, with its images as files and the
       article's details (title, authors, abstract, licence, cited
-      references) as structured data. Open at planning: where
-      Publish lives (File menu, toolbar, palette); and what is kept in
-      the document or beside it (the article's address and identity, so
-      a renamed or copied file republishes to the right place).
+      references) as structured data.
+      Designed 2026-12-10 (spec `2026-12-10-publish-article`): File →
+      Publish… and Unpublish…, no shortcut; the article's id is written
+      into the frontmatter as `halmos-article` after the first publish,
+      and the document saved; a record in the app's data catches a copy
+      publishing over the original.
 - [ ] **Article details before publishing.** Title, authors and abstract
       are read from the frontmatter and shown for the author to confirm,
       with the licence the article is published under. Publishing warns
       about what would look wrong on the page: citations that do not
       resolve, missing images, a chart whose data file is absent. Added
-      2026-12-04.
+      2026-12-04. Designed 2026-12-10 (spec `2026-12-10-article-details`):
+      values are fixed in the frontmatter (new keys `licence`, `lang` and
+      an author's `orcid`), the licence picked when it is not; errors
+      block, warnings jump to their line; charts take inline data only,
+      so "a chart that does not draw" stands for the absent data file.
 - [ ] **Published status.** The editor shows that a document is
       published, its address, and whether the document has changed since
       it was last published. Each publish after the first is a new
