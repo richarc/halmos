@@ -39,6 +39,11 @@ right" until 2026-12-04; that work is in v1.4.0 and "Later" below.
       answered `handle_required` opens its `action_url`, and the editor
       can say before it opens what a handle is (3 to 30 of `a-z`, `0-9`
       and `-`, with a letter, as `docs/api/publish.md` gives it).
+      From 2026-12-10 the site serves the publish API, behind a switch
+      that is turned on with this release. The site removes Mermaid's
+      `<style>` from a diagram, and a flowchart's boxes then draw black
+      over their labels: the editor writes the styles it needs (fill,
+      stroke, label colour) onto the elements before sending.
       Added 2026-10-28 as "Publish a document to share it", a link to
       send to colleagues; redirected 2026-12-04 to public articles and
       moved here from v1.4.0.
