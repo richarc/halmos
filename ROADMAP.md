@@ -44,6 +44,11 @@ right" until 2026-12-04; that work is in v1.4.0 and "Later" below.
       `<style>` from a diagram, and a flowchart's boxes then draw black
       over their labels: the editor writes the styles it needs (fill,
       stroke, label colour) onto the elements before sending.
+      Contract addition 2026-12-10 (`docs/api/publish.md` §1): a slug
+      the portal makes from the title never answers `slug_taken`, it
+      gains `-2`, `-3`, …; a slug the editor sends that is a reserved
+      word is `400 invalid_request`, `reason: slug`, and the editor says
+      so before sending, from the list in §1.
       Added 2026-10-28 as "Publish a document to share it", a link to
       send to colleagues; redirected 2026-12-04 to public articles and
       moved here from v1.4.0.
