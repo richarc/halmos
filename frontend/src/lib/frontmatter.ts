@@ -17,6 +17,8 @@ const STYLE_OPTION_KEYS_LIST = [
 export interface Author {
   name: string
   affiliation?: string
+  /** As written; the publishing checks validate it. */
+  orcid?: string
 }
 
 export interface Frontmatter {
@@ -46,6 +48,12 @@ export interface Frontmatter {
   abstract?: string
   /** 1-based document line of the abstract's first text line. */
   abstractLine?: number
+  /** Publishing: from `licence` or `license` (`licence` wins), `lang`, and the id Publish writes back. */
+  licence?: string
+  lang?: string
+  'halmos-article'?: string
+  /** 1-based document line of each top-level key, `{}` without frontmatter. */
+  lines: Partial<Record<'title' | 'author' | 'abstract' | 'date' | 'licence' | 'lang', number>>
   /**
    * 1-based line of the original document on which `body` starts. The renderer
    * passes markdown-it only the body, so its line numbers are body-relative;
@@ -61,6 +69,10 @@ const KNOWN_KEYS = [
   'toc-depth',
   'header',
   'footer',
+  'licence',
+  'license',
+  'lang',
+  'halmos-article',
   ...STYLE_OPTION_KEYS_LIST,
 ] as const
 
@@ -73,21 +85,36 @@ export const BLOCK_RE = /^---[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?---[ \t]*(?:\r?\n|$)
 
 export function parseFrontmatter(markdown: string): Frontmatter {
   const match = BLOCK_RE.exec(markdown)
-  if (!match) return { body: markdown, bodyStartLine: 1 }
+  if (!match) return { body: markdown, bodyStartLine: 1, lines: {} }
 
   const result: Frontmatter = {
     body: markdown.slice(match[0].length),
     // match[0] ends with the newline after the closing fence, so the number of
     // complete lines it consumes is its newline count.
     bodyStartLine: match[0].split('\n').length,
+    lines: {},
   }
-  for (const line of (match[1] ?? '').split(/\r?\n/)) {
+  const lineKeys: readonly string[] = ['title', 'author', 'abstract', 'date', 'licence', 'lang']
+  const blockLines = (match[1] ?? '').split(/\r?\n/)
+  let altLicence: string | undefined
+  for (const [i, line] of blockLines.entries()) {
+    // Block line i is document line i + 2 (line 1 is the opening fence).
+    const top = line.match(/^([A-Za-z][\w-]*)\s*:/)
+    if (top) {
+      const k = top[1] === 'license' ? 'licence' : top[1]
+      if (lineKeys.includes(k)) result.lines[k as keyof Frontmatter['lines']] = i + 2
+    }
     const m = line.match(/^([A-Za-z][\w-]*)\s*:\s*(.+?)\s*$/)
     if (!m) continue
     const key = m[1] as (typeof KNOWN_KEYS)[number]
     if (!KNOWN_KEYS.includes(key)) continue
+    if (key === 'license') {
+      altLicence = unquote(m[2])
+      continue
+    }
     result[key] = unquote(m[2])
   }
+  if (result.licence === undefined && altLicence !== undefined) result.licence = altLicence
   readMetadata(match[1] ?? '', result)
   return result
 }
@@ -128,12 +155,11 @@ function readMetadata(text: string, out: Frontmatter): void {
   for (const item of items) {
     const name = typeof item === 'string' ? item : (item as { name?: unknown } | null)?.name
     if (typeof name !== 'string' || !name.trim()) continue
-    const affiliation = typeof item === 'object' && item ? (item as { affiliation?: unknown }).affiliation : undefined
-    authors.push(
-      typeof affiliation === 'string' && affiliation.trim()
-        ? { name: name.trim(), affiliation: affiliation.trim() }
-        : { name: name.trim() },
-    )
+    const obj = typeof item === 'object' && item ? (item as { affiliation?: unknown; orcid?: unknown }) : {}
+    const entry: Author = { name: name.trim() }
+    if (typeof obj.affiliation === 'string' && obj.affiliation.trim()) entry.affiliation = obj.affiliation.trim()
+    if (typeof obj.orcid === 'string' && obj.orcid.trim()) entry.orcid = obj.orcid.trim()
+    authors.push(entry)
   }
   if (authors.length) out.authors = authors
 

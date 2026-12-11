@@ -253,7 +253,7 @@ describe('metadata', () => {
   it('adds nothing for a block without the four keys', () => {
     const fm = fmOf('csl: ieee')
     expect(hasTitleBlock(fm)).toBe(false)
-    expect(fm).toEqual({ body: 'Body\n', bodyStartLine: 4, csl: 'ieee' })
+    expect(fm).toEqual({ body: 'Body\n', bodyStartLine: 4, csl: 'ieee', lines: {} })
   })
 
   it('reports a title block when any of the four keys is set', () => {
@@ -269,5 +269,37 @@ describe('metadata', () => {
     expect(doc.slice(0, c.from) + c.insert + doc.slice(c.to)).toBe(
       '---\nabstract: |\n  csl: x\ncsl: ieee\n---\nBody\n',
     )
+  })
+})
+
+describe('publishing keys', () => {
+  const fmOf = (block: string) => parseFrontmatter(`---\n${block}\n---\nBody\n`)
+
+  it('reads licence, and license as a fallback', () => {
+    expect(fmOf('licence: CC-BY-4.0').licence).toBe('CC-BY-4.0')
+    expect(fmOf('license: CC0-1.0').licence).toBe('CC0-1.0')
+    expect(fmOf('license: CC0-1.0\nlicence: CC-BY-4.0').licence).toBe('CC-BY-4.0')
+    expect(fmOf('licence: CC-BY-4.0\nlicense: CC0-1.0').licence).toBe('CC-BY-4.0')
+  })
+
+  it('reads lang', () => {
+    expect(fmOf('lang: fr-CA').lang).toBe('fr-CA')
+  })
+
+  it('reads halmos-article, even from a block that is not valid YAML', () => {
+    expect(fmOf('halmos-article: art_8f3k2m9q4x')['halmos-article']).toBe('art_8f3k2m9q4x')
+    const fm = fmOf('footer: Page {page}: x\n[\nhalmos-article: art_8f3k2m9q4x')
+    expect(fm['halmos-article']).toBe('art_8f3k2m9q4x')
+  })
+
+  it('reads an author orcid as written', () => {
+    const fm = fmOf('author: [{name: Ada Lin, orcid: 0000-0002-1825-0097}, Tomás Ferreira]')
+    expect(fm.authors).toEqual([{ name: 'Ada Lin', orcid: '0000-0002-1825-0097' }, { name: 'Tomás Ferreira' }])
+  })
+
+  it('records the document line of each key', () => {
+    const fm = parseFrontmatter('---\ntitle: T\nauthor: A\nlicence: CC0-1.0\n---\n')
+    expect(fm.lines).toEqual({ title: 2, author: 3, licence: 4 })
+    expect(parseFrontmatter('no block').lines).toEqual({})
   })
 })
