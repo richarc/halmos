@@ -1,0 +1,292 @@
+package main
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// publishReply is a §1 answer for art_x.
+const publishReply = `{"id":"art_x","url":"https://halmos.pub/@a/p","status":"published","version":1,` +
+	`"version_url":"https://halmos.pub/@a/p/v/1","published_at":"2026-12-07T21:45:00Z",` +
+	`"updated_at":"2026-12-07T21:45:00Z","html_sha256":"9c1e","removed":{"elements":0,"attributes":0}}`
+
+func newPublishService(t *testing.T, script map[string][]fakeResp) (*PortalService, *fakePortal) {
+	t.Helper()
+	f := newFakePortal(t, script)
+	s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
+	return s, f
+}
+
+func tokenScript(m map[string][]fakeResp) map[string][]fakeResp {
+	m["/token"] = []fakeResp{{200, tokenBody("a1", "r2"), nil}}
+	return m
+}
+
+func samplePublish() PublishRequest {
+	return PublishRequest{
+		DocPath: "/docs/paper.md",
+		HTML:    "<p>Hi</p>",
+		Images:  map[string]string{"figs/a.png": "iVBO"},
+		Metadata: PublishMetadata{
+			Title:      "A paper",
+			Authors:    []PublishAuthor{{Name: "Ada Lin", ORCID: "0000-0002-1825-0097"}, {Name: "Tomás"}},
+			Abstract:   "Short.",
+			Licence:    "CC-BY-4.0",
+			Lang:       "en",
+			References: []map[string]any{{"id": "k", "type": "book"}},
+		},
+	}
+}
+
+func putRecord(t *testing.T, s *PortalService, id string, r articleRecord) {
+	t.Helper()
+	if err := s.articles.put(id, r); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPublishTargetNew(t *testing.T) {
+	s, _ := newPublishService(t, nil)
+	if got := s.PublishTarget("/docs/paper.md", ""); got.Kind != "new" || got.Error != nil {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestPublishTargetVersionFromRecord(t *testing.T) {
+	s, f := newPublishService(t, tokenScript(map[string][]fakeResp{}))
+	putRecord(t, s, "art_x", articleRecord{Path: "/docs/paper.md", Licence: "CC0-1.0", Version: 2, URL: "https://halmos.pub/@a/p"})
+	got := s.PublishTarget("/docs/paper.md", "art_x")
+	if got.Kind != "version" || got.Version != 2 || got.Licence != "CC0-1.0" || got.ArticleID != "art_x" || got.URL != "https://halmos.pub/@a/p" {
+		t.Errorf("got %+v", got)
+	}
+	if n := f.count("/articles/art_x"); n != 0 {
+		t.Errorf("%d HTTP calls for a known article", n)
+	}
+}
+
+func TestPublishTargetCopy(t *testing.T) {
+	dir := t.TempDir()
+	orig := filepath.Join(dir, "paper.md")
+	os.WriteFile(orig, []byte("---\nhalmos-article: art_x\n---\n# Hi\n"), 0o644)
+	s, _ := newPublishService(t, nil)
+	putRecord(t, s, "art_x", articleRecord{Path: orig, Licence: "CC0-1.0", Version: 2})
+	got := s.PublishTarget(filepath.Join(dir, "copy.md"), "art_x")
+	if got.Kind != "copy" || got.OriginalPath != orig {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestPublishTargetRenamed(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := newPublishService(t, nil)
+	putRecord(t, s, "art_x", articleRecord{Path: filepath.Join(dir, "old.md"), Licence: "CC0-1.0", Version: 2})
+	got := s.PublishTarget(filepath.Join(dir, "new.md"), "art_x")
+	if got.Kind != "version" || got.Version != 2 || got.Licence != "CC0-1.0" || got.OriginalPath != "" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestPublishTargetOtherMac(t *testing.T) {
+	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/articles/art_x": {{200, `{"id":"art_x","url":"https://halmos.pub/@a/p","status":"published","version":3,"versions":[]}`, nil}},
+	}))
+	got := s.PublishTarget("/docs/paper.md", "art_x")
+	if got.Kind != "version" || got.Version != 3 || got.Licence != "" || got.ArticleID != "art_x" || got.Error != nil {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestPublishTargetUnknown(t *testing.T) {
+	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/articles/art_x": {{404, `{"error":"not_found"}`, nil}},
+	}))
+	if got := s.PublishTarget("/docs/paper.md", "art_x"); got.Kind != "unknown" || got.Error != nil {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestPublishTargetOtherErrorIsAnError(t *testing.T) {
+	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/articles/art_x": {{500, `{"error":"server_error"}`, nil}},
+	}))
+	got := s.PublishTarget("/docs/paper.md", "art_x")
+	if got.Kind == "unknown" || got.Error == nil || got.Error.Status != 500 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestPublishPostBody(t *testing.T) {
+	s, f := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/articles": {{201, publishReply, nil}},
+	}))
+	res := s.Publish(samplePublish())
+	if res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	if m := f.methods["/articles"]; len(m) != 1 || m[0] != "POST" {
+		t.Fatalf("methods %v", m)
+	}
+	sent := f.bodies["/articles"][0]
+	if sent["html"] != "<p>Hi</p>" || sent["images"] == nil {
+		t.Errorf("sent %v", sent)
+	}
+	for _, k := range []string{"slug", "version", "change_note"} {
+		if _, has := sent[k]; has {
+			t.Errorf("sent %q", k)
+		}
+	}
+	md, _ := sent["metadata"].(map[string]any)
+	if md["title"] != "A paper" || md["licence"] != "CC-BY-4.0" || md["lang"] != "en" || md["abstract"] != "Short." || md["references"] == nil {
+		t.Errorf("metadata %v", md)
+	}
+	authors, _ := md["authors"].([]any)
+	if len(authors) != 2 {
+		t.Fatalf("authors %v", md["authors"])
+	}
+	if a := authors[0].(map[string]any); a["name"] != "Ada Lin" || a["orcid"] != "0000-0002-1825-0097" {
+		t.Errorf("author 0 %v", a)
+	}
+	if _, has := authors[1].(map[string]any)["orcid"]; has {
+		t.Error("an empty orcid was sent")
+	}
+}
+
+func TestPublishPutBody(t *testing.T) {
+	s, f := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/articles/art_x": {{200, publishReply, nil}},
+	}))
+	req := samplePublish()
+	req.ArticleID, req.Version = "art_x", 2
+	if res := s.Publish(req); res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	if m := f.methods["/articles/art_x"]; len(m) != 1 || m[0] != "PUT" {
+		t.Fatalf("methods %v", m)
+	}
+	sent := f.bodies["/articles/art_x"][0]
+	if v, _ := sent["version"].(float64); v != 2 {
+		t.Errorf("version %v", sent["version"])
+	}
+	for _, k := range []string{"slug", "change_note"} {
+		if _, has := sent[k]; has {
+			t.Errorf("sent %q", k)
+		}
+	}
+}
+
+func TestPublishStoresRecord(t *testing.T) {
+	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/articles": {{201, publishReply, nil}},
+	}))
+	req := samplePublish()
+	res := s.Publish(req)
+	if res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	if res.ID != "art_x" || res.Version != 1 || res.URL != "https://halmos.pub/@a/p" || res.VersionURL != "https://halmos.pub/@a/p/v/1" ||
+		res.Status != "published" || res.PublishedAt != "2026-12-07T21:45:00Z" || res.UpdatedAt != "2026-12-07T21:45:00Z" {
+		t.Errorf("result %+v", res)
+	}
+	r, ok, err := s.articles.get("art_x")
+	if err != nil || !ok {
+		t.Fatalf("no record: %v", err)
+	}
+	sum := sha256.Sum256([]byte(req.HTML))
+	want := articleRecord{Path: req.DocPath, Licence: "CC-BY-4.0", Version: 1, HTMLSHA256: hex.EncodeToString(sum[:]),
+		URL: "https://halmos.pub/@a/p", VersionURL: "https://halmos.pub/@a/p/v/1",
+		PublishedAt: "2026-12-07T21:45:00Z", UpdatedAt: "2026-12-07T21:45:00Z", Status: "published"}
+	if r != want {
+		t.Errorf("record %+v, want %+v", r, want)
+	}
+}
+
+func TestPublishRemovedSum(t *testing.T) {
+	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/articles": {{201, `{"id":"art_x","version":1,"removed":{"elements":2,"attributes":3}}`, nil}},
+	}))
+	if res := s.Publish(samplePublish()); res.Removed != 5 {
+		t.Errorf("Removed %d, want 5", res.Removed)
+	}
+}
+
+func TestPublishVersionConflict(t *testing.T) {
+	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/articles/art_x": {{409, `{"error":"version_conflict","version":4}`, nil}},
+	}))
+	before := articleRecord{Path: "/docs/paper.md", Licence: "CC0-1.0", Version: 2, Status: "published"}
+	putRecord(t, s, "art_x", before)
+	req := samplePublish()
+	req.ArticleID, req.Version = "art_x", 2
+	res := s.Publish(req)
+	if res.Error == nil || res.Error.Code != "version_conflict" || res.Error.Version != 4 {
+		t.Fatalf("got %+v", res)
+	}
+	if r, _, _ := s.articles.get("art_x"); r != before {
+		t.Errorf("record changed to %+v", r)
+	}
+}
+
+func TestPublishRequestTimeoutKeepsItsCode(t *testing.T) {
+	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/articles": {{408, `{"error":"request_timeout"}`, nil}},
+	}))
+	if res := s.Publish(samplePublish()); res.Error == nil || res.Error.Code != "request_timeout" {
+		t.Errorf("got %+v", res)
+	}
+}
+
+func TestUnpublish(t *testing.T) {
+	s, f := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/articles/art_x": {{200, `{"id":"art_x","url":"https://halmos.pub/@a/p","status":"unpublished","version":2,` +
+			`"versions":[{"version":1,"published_at":"t1","status":"published","change_note":""},{"version":2,"published_at":"t2","status":"published","change_note":"Fixed"}],"takedown":null}`, nil}},
+	}))
+	putRecord(t, s, "art_x", articleRecord{Path: "/docs/paper.md", Version: 2, Status: "published"})
+	st := s.Unpublish("art_x")
+	if st.Error != nil {
+		t.Fatal(st.Error)
+	}
+	if m := f.methods["/articles/art_x"]; len(m) != 1 || m[0] != "DELETE" {
+		t.Fatalf("methods %v", m)
+	}
+	if st.ID != "art_x" || st.Status != "unpublished" || st.Version != 2 || len(st.Versions) != 2 ||
+		st.Versions[1].ChangeNote != "Fixed" || st.Versions[1].PublishedAt != "t2" || st.Takedown != nil {
+		t.Errorf("state %+v", st)
+	}
+	if r, _, _ := s.articles.get("art_x"); r.Status != "unpublished" || r.Path != "/docs/paper.md" {
+		t.Errorf("record %+v", r)
+	}
+}
+
+func TestArticleReadsStateAndTakedown(t *testing.T) {
+	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/articles/art_x": {{200, `{"id":"art_x","status":"published","version":2,"versions":[],` +
+			`"takedown":{"scope":"version","versions":[1],"grounds":"terms","at":"t","notice_url":"https://www.halmoseditor.com/n/1"}}`, nil}},
+	}))
+	st := s.Article("art_x")
+	if st.Error != nil || st.Takedown == nil || st.Takedown.Scope != "version" || len(st.Takedown.Versions) != 1 ||
+		st.Takedown.NoticeURL != "https://www.halmoseditor.com/n/1" {
+		t.Errorf("state %+v", st)
+	}
+	if _, ok, _ := s.articles.get("art_x"); ok {
+		t.Error("Article wrote a record")
+	}
+}
+
+func TestOpenPortalURLRefusesOffOriginActionURL(t *testing.T) {
+	s, f := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/articles": {{403, `{"error":"handle_required","action_url":"https://my.halmos.pub/users/handle"}`, nil}},
+	}))
+	res := s.Publish(samplePublish())
+	if res.Error == nil || res.Error.ActionURL != "https://my.halmos.pub/users/handle" {
+		t.Fatalf("got %+v", res)
+	}
+	if perr := s.OpenPortalURL(res.Error.ActionURL); perr == nil {
+		t.Error("an action_url on another host was opened")
+	}
+	if perr := s.OpenPortalURL(f.srv.URL + "/users/handle"); perr != nil {
+		t.Errorf("same-origin action_url refused: %+v", perr)
+	}
+}

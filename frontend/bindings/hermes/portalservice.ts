@@ -26,6 +26,13 @@ export function Account(): $CancellablePromise<$models.AccountInfo> {
 }
 
 /**
+ * Article reads the article's state (§4). It writes nothing.
+ */
+export function Article(articleID: string): $CancellablePromise<$models.ArticleState> {
+    return $Call.ByID(1944219839, articleID);
+}
+
+/**
  * CancelPairing stops polling, and any start still waiting for its code.
  * Nothing is emitted for a cancel.
  */
@@ -56,6 +63,24 @@ export function Export(path: string, req: $models.ConvertRequest): $CancellableP
  */
 export function OpenPortalURL(url: string): $CancellablePromise<$models.PortalError | null> {
     return $Call.ByID(927444146, url);
+}
+
+/**
+ * Publish sends a new article (§1) or a new version of one (§2) and, on
+ * success, records what was published. On any error the record is left as
+ * it was.
+ */
+export function Publish(req: $models.PublishRequest): $CancellablePromise<$models.PublishResult> {
+    return $Call.ByID(1756881366, req);
+}
+
+/**
+ * PublishTarget answers what publishing the document at docPath, whose
+ * frontmatter carries articleID, would do. A record of this Mac's answers
+ * without a call; otherwise the portal is asked.
+ */
+export function PublishTarget(docPath: string, articleID: string): $CancellablePromise<$models.PublishTarget> {
+    return $Call.ByID(2979456679, docPath, articleID);
 }
 
 /**
@@ -90,4 +115,12 @@ export function SignOut(): $CancellablePromise<void> {
  */
 export function StartPairing(): $CancellablePromise<$models.PairingInfo> {
     return $Call.ByID(2788053135);
+}
+
+/**
+ * Unpublish withdraws the whole article (§3) and marks this Mac's record of
+ * it, if there is one, with the status the portal answers.
+ */
+export function Unpublish(articleID: string): $CancellablePromise<$models.ArticleState> {
+    return $Call.ByID(1597685899, articleID);
 }

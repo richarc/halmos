@@ -22,7 +22,7 @@ func newTestPortalService(t *testing.T, f *fakePortal, store credentialStore) (*
 	t.Helper()
 	a, _ := newTestAuth(f, store)
 	opened := &[]string{}
-	s := newPortalServiceWith(a, func(string, any) {}, func(u string) error {
+	s := newPortalServiceWith(a, newArticleStore(t.TempDir()), func(string, any) {}, func(u string) error {
 		*opened = append(*opened, u)
 		return nil
 	})
@@ -228,7 +228,7 @@ func TestReadExportImage(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "a.png"), png, 0o644)
 	os.WriteFile(filepath.Join(dir, "d.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), 0o644)
 	os.WriteFile(filepath.Join(dir, "big.png"), make([]byte, 9<<20), 0o644)
-	s := newPortalServiceWith(nil, nil, nil)
+	s := newPortalServiceWith(nil, newArticleStore(t.TempDir()), nil, nil)
 
 	if got := s.ReadExportImage(doc, "a.png"); got.Mime != "image/png" || got.Base64 != base64.StdEncoding.EncodeToString(png) || got.Error != "" {
 		t.Errorf("png: %+v", got)
@@ -271,7 +271,7 @@ func TestStartPairingEmitsApproval(t *testing.T) {
 	a, _ := newTestAuth(f, &memoryStore{})
 	events := make(chan PairingEvent, 1)
 	opened := []string{}
-	s := newPortalServiceWith(a, func(name string, data any) {
+	s := newPortalServiceWith(a, newArticleStore(t.TempDir()), func(name string, data any) {
 		if name == "portal:pairing" {
 			events <- data.(PairingEvent)
 		}
@@ -332,7 +332,7 @@ func TestCancelDuringStartLeavesNoPoller(t *testing.T) {
 	defer srv.Close()
 	a := newPortalAuth(testClient(srv), &memoryStore{})
 	a.sleep = func(ctx context.Context, d time.Duration) error { return sleepCtx(ctx, 10*time.Millisecond) }
-	s := newPortalServiceWith(a, func(string, any) {}, func(string) error { return nil })
+	s := newPortalServiceWith(a, newArticleStore(t.TempDir()), func(string, any) {}, func(string) error { return nil })
 
 	done := make(chan PairingInfo)
 	go func() { done <- s.StartPairing() }()
@@ -364,7 +364,7 @@ func TestSecondStartCancelsTheFirst(t *testing.T) {
 	defer srv.Close()
 	a := newPortalAuth(testClient(srv), &memoryStore{})
 	a.sleep = func(ctx context.Context, d time.Duration) error { return sleepCtx(ctx, 20*time.Millisecond) }
-	s := newPortalServiceWith(a, func(string, any) {}, func(string) error { return nil })
+	s := newPortalServiceWith(a, newArticleStore(t.TempDir()), func(string, any) {}, func(string) error { return nil })
 	var wg sync.WaitGroup
 	for i := 0; i < 2; i++ {
 		wg.Add(1)
@@ -446,7 +446,7 @@ func TestLocalLongDateIsToday(t *testing.T) {
 }
 
 func TestRevealExportRunsOpenAndReportsItsError(t *testing.T) {
-	s := newPortalServiceWith(nil, func(string, any) {}, func(string) error { return nil })
+	s := newPortalServiceWith(nil, newArticleStore(t.TempDir()), func(string, any) {}, func(string) error { return nil })
 	var gotName string
 	var gotArgs []string
 	boom := errors.New("boom")

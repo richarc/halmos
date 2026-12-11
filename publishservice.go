@@ -1,0 +1,280 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"log"
+	"net/url"
+	"os"
+)
+
+// File → Publish…: publishing a document to Halmos Pub through the portal
+// (hermesportal docs/api/publish.md). The frontend renders and gathers the
+// article; Go sends it, remembers what was published (articlestore.go) and
+// answers what a document's halmos-article id refers to. An action_url or
+// notice_url is never opened here: the frontend opens it through
+// OpenPortalURL, which keeps to the portal's origin.
+
+// PublishAuthor is one name in the byline.
+type PublishAuthor struct {
+	Name  string `json:"name"`
+	ORCID string `json:"orcid,omitempty"`
+}
+
+// PublishMetadata is Article details as the frontend checked it. Its JSON
+// names are the contract's metadata fields, so it is sent as it is.
+type PublishMetadata struct {
+	Title      string           `json:"title"`
+	Authors    []PublishAuthor  `json:"authors"`
+	Abstract   string           `json:"abstract,omitempty"`
+	Licence    string           `json:"licence"`
+	Lang       string           `json:"lang,omitempty"`
+	References []map[string]any `json:"references,omitempty"`
+}
+
+// PublishRequest is what the frontend asks to publish. ArticleID empty is a
+// new article; otherwise a new version of it, on top of Version.
+type PublishRequest struct {
+	DocPath   string            `json:"docPath"`
+	ArticleID string            `json:"articleID"`
+	Version   int               `json:"version"`
+	HTML      string            `json:"html"`
+	Images    map[string]string `json:"images"`
+	Metadata  PublishMetadata   `json:"metadata"`
+}
+
+// PublishResult is a publish's answer. Removed counts the elements and
+// attributes the portal's cleaning took out.
+type PublishResult struct {
+	ID          string       `json:"id"`
+	URL         string       `json:"url"`
+	VersionURL  string       `json:"versionURL"`
+	Status      string       `json:"status"`
+	PublishedAt string       `json:"publishedAt"`
+	UpdatedAt   string       `json:"updatedAt"`
+	Version     int          `json:"version"`
+	Removed     int          `json:"removed"`
+	Error       *PortalError `json:"error,omitempty"`
+}
+
+// PublishTarget says what publishing this document would do. Kind is new (no
+// id), version (a new version of ArticleID), copy (the id belongs to the
+// document at OriginalPath, which still carries it) or unknown (the portal
+// knows no such article of this account's). Licence is the one last
+// published from this Mac, or empty.
+type PublishTarget struct {
+	Kind         string       `json:"kind"`
+	ArticleID    string       `json:"articleID"`
+	Version      int          `json:"version"`
+	Licence      string       `json:"licence"`
+	URL          string       `json:"url"`
+	OriginalPath string       `json:"originalPath"`
+	Error        *PortalError `json:"error,omitempty"`
+}
+
+// ArticleVersion is one entry in an article's list of versions.
+type ArticleVersion struct {
+	Version     int    `json:"version"`
+	PublishedAt string `json:"publishedAt"`
+	Status      string `json:"status"`
+	ChangeNote  string `json:"changeNote"`
+}
+
+// ArticleTakedown is what the author is told of a takedown by Halmos.
+type ArticleTakedown struct {
+	Scope     string `json:"scope"`
+	Versions  []int  `json:"versions"`
+	Grounds   string `json:"grounds"`
+	At        string `json:"at"`
+	NoticeURL string `json:"noticeURL"`
+}
+
+// ArticleState is an article as the portal holds it (§4).
+type ArticleState struct {
+	ID       string           `json:"id"`
+	URL      string           `json:"url"`
+	Status   string           `json:"status"`
+	Version  int              `json:"version"`
+	Versions []ArticleVersion `json:"versions"`
+	Takedown *ArticleTakedown `json:"takedown"`
+	Error    *PortalError     `json:"error,omitempty"`
+}
+
+// publishBody is §1's and §2's body. Version is set only for §2. No slug is
+// ever sent: the portal makes one from the title.
+type publishBody struct {
+	HTML     string            `json:"html"`
+	Images   map[string]string `json:"images,omitempty"`
+	Metadata PublishMetadata   `json:"metadata"`
+	Version  *int              `json:"version,omitempty"`
+}
+
+// publishResponse is §1's and §2's answer.
+type publishResponse struct {
+	ID          string `json:"id"`
+	URL         string `json:"url"`
+	Status      string `json:"status"`
+	Version     int    `json:"version"`
+	VersionURL  string `json:"version_url"`
+	PublishedAt string `json:"published_at"`
+	UpdatedAt   string `json:"updated_at"`
+	Removed     struct {
+		Elements   int `json:"elements"`
+		Attributes int `json:"attributes"`
+	} `json:"removed"`
+}
+
+// articleResponse is §4's answer, which §3 also gives.
+type articleResponse struct {
+	ID       string `json:"id"`
+	URL      string `json:"url"`
+	Status   string `json:"status"`
+	Version  int    `json:"version"`
+	Versions []struct {
+		Version     int    `json:"version"`
+		PublishedAt string `json:"published_at"`
+		Status      string `json:"status"`
+		ChangeNote  string `json:"change_note"`
+	} `json:"versions"`
+	Takedown *struct {
+		Scope     string `json:"scope"`
+		Versions  []int  `json:"versions"`
+		Grounds   string `json:"grounds"`
+		At        string `json:"at"`
+		NoticeURL string `json:"notice_url"`
+	} `json:"takedown"`
+}
+
+func (r articleResponse) state() ArticleState {
+	st := ArticleState{ID: r.ID, URL: r.URL, Status: r.Status, Version: r.Version, Versions: []ArticleVersion{}}
+	for _, v := range r.Versions {
+		st.Versions = append(st.Versions, ArticleVersion{Version: v.Version, PublishedAt: v.PublishedAt, Status: v.Status, ChangeNote: v.ChangeNote})
+	}
+	if t := r.Takedown; t != nil {
+		st.Takedown = &ArticleTakedown{Scope: t.Scope, Versions: t.Versions, Grounds: t.Grounds, At: t.At, NoticeURL: t.NoticeURL}
+	}
+	return st
+}
+
+func articlePath(id string) string { return "/articles/" + url.PathEscape(id) }
+
+// PublishTarget answers what publishing the document at docPath, whose
+// frontmatter carries articleID, would do. A record of this Mac's answers
+// without a call; otherwise the portal is asked.
+func (s *PortalService) PublishTarget(docPath, articleID string) PublishTarget {
+	if articleID == "" {
+		return PublishTarget{Kind: "new"}
+	}
+	r, ok, err := s.articles.get(articleID)
+	if err != nil {
+		log.Printf("publish: reading the article record: %v", err)
+	}
+	if ok {
+		t := PublishTarget{Kind: "version", ArticleID: articleID, Version: r.Version, Licence: r.Licence, URL: r.URL}
+		// Another file published under this id. If it still carries the id,
+		// this document is a copy of it; if not, it was renamed or moved.
+		if r.Path != "" && r.Path != docPath {
+			if doc, err := os.ReadFile(r.Path); err == nil && frontmatterArticleID(doc) == articleID {
+				t.Kind, t.OriginalPath = "copy", r.Path
+			}
+		}
+		return t
+	}
+	// Published from another Mac, or this one's record was lost.
+	st, perr := s.readArticle("GET", articleID)
+	if perr != nil {
+		if perr.Status == 404 && perr.Code == "not_found" {
+			return PublishTarget{Kind: "unknown", ArticleID: articleID}
+		}
+		return PublishTarget{ArticleID: articleID, Error: perr}
+	}
+	return PublishTarget{Kind: "version", ArticleID: articleID, Version: st.Version, URL: st.URL}
+}
+
+// Publish sends a new article (§1) or a new version of one (§2) and, on
+// success, records what was published. On any error the record is left as
+// it was.
+func (s *PortalService) Publish(req PublishRequest) PublishResult {
+	if s.auth == nil {
+		return PublishResult{Error: errMisconfigured()}
+	}
+	body := publishBody{HTML: req.HTML, Images: req.Images, Metadata: req.Metadata}
+	method, path := "POST", "/articles"
+	if req.ArticleID != "" {
+		method, path = "PUT", articlePath(req.ArticleID)
+		v := req.Version
+		body.Version = &v
+	}
+	data, perr := s.auth.authedDo(context.Background(), method, path, body, portalConvertTimeout)
+	if perr != nil {
+		return PublishResult{Error: perr}
+	}
+	var out publishResponse
+	if err := json.Unmarshal(data, &out); err != nil || out.ID == "" {
+		return PublishResult{Error: &PortalError{Status: 200, Code: "server_error"}}
+	}
+	sum := sha256.Sum256([]byte(req.HTML))
+	rec := articleRecord{
+		Path: req.DocPath, Licence: req.Metadata.Licence, Version: out.Version,
+		HTMLSHA256: hex.EncodeToString(sum[:]), URL: out.URL, VersionURL: out.VersionURL,
+		PublishedAt: out.PublishedAt, UpdatedAt: out.UpdatedAt, Status: out.Status,
+	}
+	// The article is published whatever happens to the record: without it,
+	// PublishTarget asks the portal next time.
+	if err := s.articles.put(out.ID, rec); err != nil {
+		log.Printf("publish: writing the article record: %v", err)
+	}
+	return PublishResult{
+		ID: out.ID, URL: out.URL, VersionURL: out.VersionURL, Status: out.Status,
+		PublishedAt: out.PublishedAt, UpdatedAt: out.UpdatedAt, Version: out.Version,
+		Removed: out.Removed.Elements + out.Removed.Attributes,
+	}
+}
+
+// Unpublish withdraws the whole article (§3) and marks this Mac's record of
+// it, if there is one, with the status the portal answers.
+func (s *PortalService) Unpublish(articleID string) ArticleState {
+	st, perr := s.readArticle("DELETE", articleID)
+	if perr != nil {
+		return ArticleState{Error: perr}
+	}
+	if r, ok, err := s.articles.get(articleID); err != nil {
+		log.Printf("publish: reading the article record: %v", err)
+	} else if ok {
+		r.Status = st.Status
+		if err := s.articles.put(articleID, r); err != nil {
+			log.Printf("publish: writing the article record: %v", err)
+		}
+	}
+	return st
+}
+
+// Article reads the article's state (§4). It writes nothing.
+func (s *PortalService) Article(articleID string) ArticleState {
+	st, perr := s.readArticle("GET", articleID)
+	if perr != nil {
+		return ArticleState{Error: perr}
+	}
+	return st
+}
+
+// readArticle sends a GET or DELETE on the article and reads §4's answer.
+func (s *PortalService) readArticle(method, articleID string) (ArticleState, *PortalError) {
+	if s.auth == nil {
+		return ArticleState{}, errMisconfigured()
+	}
+	if articleID == "" {
+		return ArticleState{}, &PortalError{Code: "invalid_request"}
+	}
+	data, perr := s.auth.authedDo(context.Background(), method, articlePath(articleID), nil, portalConvertTimeout)
+	if perr != nil {
+		return ArticleState{}, perr
+	}
+	var out articleResponse
+	if err := json.Unmarshal(data, &out); err != nil {
+		return ArticleState{}, &PortalError{Status: 200, Code: "server_error"}
+	}
+	return out.state(), nil
+}

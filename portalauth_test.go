@@ -27,11 +27,12 @@ type fakePortal struct {
 	calls   map[string]int
 	bodies  map[string][]map[string]any
 	bearers map[string][]string
+	methods map[string][]string
 	srv     *httptest.Server
 }
 
 func newFakePortal(t *testing.T, script map[string][]fakeResp) *fakePortal {
-	f := &fakePortal{script: script, calls: map[string]int{}, bodies: map[string][]map[string]any{}, bearers: map[string][]string{}}
+	f := &fakePortal{script: script, calls: map[string]int{}, bodies: map[string][]map[string]any{}, bearers: map[string][]string{}, methods: map[string][]string{}}
 	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path[len("/api/v1"):]
 		data, _ := io.ReadAll(r.Body)
@@ -42,6 +43,7 @@ func newFakePortal(t *testing.T, script map[string][]fakeResp) *fakePortal {
 		f.calls[path] = n + 1
 		f.bodies[path] = append(f.bodies[path], body)
 		f.bearers[path] = append(f.bearers[path], r.Header.Get("Authorization"))
+		f.methods[path] = append(f.methods[path], r.Method)
 		steps := f.script[path]
 		f.mu.Unlock()
 		if len(steps) == 0 {

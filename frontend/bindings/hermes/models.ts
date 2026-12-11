@@ -28,6 +28,40 @@ export interface AccountInfo {
 }
 
 /**
+ * ArticleState is an article as the portal holds it (§4).
+ */
+export interface ArticleState {
+    "id": string;
+    "url": string;
+    "status": string;
+    "version": number;
+    "versions": ArticleVersion[] | null;
+    "takedown": ArticleTakedown | null;
+    "error"?: PortalError | null;
+}
+
+/**
+ * ArticleTakedown is what the author is told of a takedown by Halmos.
+ */
+export interface ArticleTakedown {
+    "scope": string;
+    "versions": number[] | null;
+    "grounds": string;
+    "at": string;
+    "noticeURL": string;
+}
+
+/**
+ * ArticleVersion is one entry in an article's list of versions.
+ */
+export interface ArticleVersion {
+    "version": number;
+    "publishedAt": string;
+    "status": string;
+    "changeNote": string;
+}
+
+/**
  * Command is one menu action as the command palette lists it. Path is the
  * top menu's name followed by any submenu names, without the item's own
  * label; Accelerator is Wails' display form ("Cmd+Shift+T"), or "" for none.
@@ -218,6 +252,75 @@ export interface PortalError {
     "limit"?: string;
     "pricingURL"?: string;
     "retryAfterSeconds"?: number;
+    "actionURL"?: string;
+    "version"?: number;
+}
+
+/**
+ * PublishAuthor is one name in the byline.
+ */
+export interface PublishAuthor {
+    "name": string;
+    "orcid"?: string;
+}
+
+/**
+ * PublishMetadata is Article details as the frontend checked it. Its JSON
+ * names are the contract's metadata fields, so it is sent as it is.
+ */
+export interface PublishMetadata {
+    "title": string;
+    "authors": PublishAuthor[] | null;
+    "abstract"?: string;
+    "licence": string;
+    "lang"?: string;
+    "references"?: ({ [_ in string]?: any } | null)[] | null;
+}
+
+/**
+ * PublishRequest is what the frontend asks to publish. ArticleID empty is a
+ * new article; otherwise a new version of it, on top of Version.
+ */
+export interface PublishRequest {
+    "docPath": string;
+    "articleID": string;
+    "version": number;
+    "html": string;
+    "images": { [_ in string]?: string } | null;
+    "metadata": PublishMetadata;
+}
+
+/**
+ * PublishResult is a publish's answer. Removed counts the elements and
+ * attributes the portal's cleaning took out.
+ */
+export interface PublishResult {
+    "id": string;
+    "url": string;
+    "versionURL": string;
+    "status": string;
+    "publishedAt": string;
+    "updatedAt": string;
+    "version": number;
+    "removed": number;
+    "error"?: PortalError | null;
+}
+
+/**
+ * PublishTarget says what publishing this document would do. Kind is new (no
+ * id), version (a new version of ArticleID), copy (the id belongs to the
+ * document at OriginalPath, which still carries it) or unknown (the portal
+ * knows no such article of this account's). Licence is the one last
+ * published from this Mac, or empty.
+ */
+export interface PublishTarget {
+    "kind": string;
+    "articleID": string;
+    "version": number;
+    "licence": string;
+    "url": string;
+    "originalPath": string;
+    "error"?: PortalError | null;
 }
 
 /**

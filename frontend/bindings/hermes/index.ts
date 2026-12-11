@@ -22,6 +22,9 @@ export {
 
 export type {
     AccountInfo,
+    ArticleState,
+    ArticleTakedown,
+    ArticleVersion,
     Command,
     CommandList,
     ConvertRequest,
@@ -38,6 +41,11 @@ export type {
     PairingEvent,
     PairingInfo,
     PortalError,
+    PublishAuthor,
+    PublishMetadata,
+    PublishRequest,
+    PublishResult,
+    PublishTarget,
     ResolvedStyle,
     SaveResult,
     Settings,

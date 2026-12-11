@@ -35,6 +35,9 @@ type PortalService struct {
 	// subscriptions is the build's switch (subscriptions_on.go). Without it
 	// no seat or pricing data reaches the frontend. Replaced in tests.
 	subscriptions bool
+	// articles is what this Mac remembers of the articles it published
+	// (articlestore.go). One store per file: two would race.
+	articles *articleStore
 
 	// mu guards the pairing in progress. gen counts StartPairing and
 	// CancelPairing calls, so a start that was cancelled or overtaken while
@@ -46,8 +49,9 @@ type PortalService struct {
 
 // NewPortalService talks to the production portal, or in a development
 // build to HALMOS_PORTAL_URL. An override that is not a bare https origin
-// leaves the service refusing every call rather than guessing.
-func NewPortalService() *PortalService {
+// leaves the service refusing every call rather than guessing. dataDir
+// holds the record of published articles.
+func NewPortalService(dataDir string) *PortalService {
 	origin, err := portalOrigin()
 	var auth *portalAuth
 	if err != nil {
@@ -55,13 +59,13 @@ func NewPortalService() *PortalService {
 	} else {
 		auth = newPortalAuth(newPortalClient(origin, appVersion()), newKeychainStore(portalKeychainService))
 	}
-	return newPortalServiceWith(auth,
+	return newPortalServiceWith(auth, newArticleStore(dataDir),
 		func(name string, data any) { application.Get().Event.Emit(name, data) },
 		func(u string) error { return application.Get().Browser.OpenURL(u) })
 }
 
-func newPortalServiceWith(auth *portalAuth, emit func(string, any), openURL func(string) error) *PortalService {
-	return &PortalService{auth: auth, emit: emit, openURL: openURL, today: localLongDate, run: runCommand, subscriptions: subscriptions}
+func newPortalServiceWith(auth *portalAuth, articles *articleStore, emit func(string, any), openURL func(string) error) *PortalService {
+	return &PortalService{auth: auth, articles: articles, emit: emit, openURL: openURL, today: localLongDate, run: runCommand, subscriptions: subscriptions}
 }
 
 // errMisconfigured is a new value each time, so a caller that sets a field

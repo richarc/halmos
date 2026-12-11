@@ -72,8 +72,9 @@ func main() {
 	// window is attached once it exists, below.
 	demo := NewDemoService(nil)
 	// Connecting to the Halmos portal and exporting to Word or LaTeX
-	// through it (portalservice.go).
-	portal := NewPortalService()
+	// through it (portalservice.go), and publishing to Halmos Pub
+	// (publishservice.go), its article records beside the settings.
+	portal := NewPortalService(filepath.Dir(recentsPath))
 	// The command palette: the menu's actions, registered by installMenu and
 	// run by id (commands.go, commandservice.go). Its recents sit beside the
 	// settings and drafts.
