@@ -784,15 +784,18 @@ dialog::backdrop { background: var(--backdrop); }
 /* Opened with show(), so it is not in the top layer and has no backdrop:
    it sits over the preview side, and the editor beside it stays in reach.
    The body scrolls, so the buttons stay in reach with many warnings. */
+/* Not modal (opened with show()), so the UA centres it horizontally only:
+   fixed against inset 0 with margin auto centres it both ways. The height
+   is a length because WebKit's dialog default, height: fit-content, would
+   collapse the flex body to nothing; fixed, the body scrolls and the
+   footer stays put. */
 .publish-dialog[open] {
-  position: fixed; inset: 48px 16px 40px auto; margin: 0;
-  width: min(480px, 46vw); max-width: none; max-height: none;
-  /* WebKit's dialog default is height: fit-content, which beats the top and
-     bottom insets and collapses the flex body to nothing. */
-  height: auto; overflow: hidden;
+  position: fixed; inset: 0; margin: auto;
+  width: min(560px, 90vw); max-width: none; max-height: none;
+  height: min(80vh, 760px); overflow: hidden;
   display: flex; flex-direction: column; z-index: 10;
 }
-.publish-dialog .dialog-body { flex: 1; overflow-y: auto; }
+.publish-dialog .dialog-body { flex: 1; overflow-y: auto; min-height: 0; }
 .publish-heading { margin: 16px 0 4px; font-size: 13px; font-weight: 600; }
 .publish-details { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
 .publish-details dt { color: var(--muted); }

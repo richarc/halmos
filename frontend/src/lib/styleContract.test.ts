@@ -454,6 +454,25 @@ describe('control styling', () => {
     expect(dialogRule![0]).toMatch(/margin:\s*auto/)
   })
 
+  it('centres the non-modal Publish dialog at a fixed height', () => {
+    // show() opens a dialog outside the top layer, where the UA centres it
+    // horizontally only. Fixed against inset 0 with margin auto and an
+    // explicit width and height centres it both ways; the height must be a
+    // length, not WebKit's default fit-content, or the flex body collapses
+    // and nothing scrolls.
+    const rule = stripComments(CSS).match(/\.publish-dialog\[open\]\s*\{[^}]*\}/)
+    expect(rule).not.toBeNull()
+    const body = rule![0]
+    expect(body).toMatch(/position:\s*fixed/)
+    expect(body).toMatch(/inset:\s*0\s*;/)
+    expect(body).toMatch(/margin:\s*auto/)
+    expect(body).toMatch(/width:\s*min\(560px,\s*90vw\)/)
+    expect(body).toMatch(/height:\s*min\(80vh,\s*760px\)/)
+    expect(body).toMatch(/flex-direction:\s*column/)
+    expect(body).toMatch(/z-index:/)
+    expect(CSS).toMatch(/\.publish-dialog \.dialog-body\s*\{[^}]*flex:\s*1[^}]*overflow-y:\s*auto[^}]*min-height:\s*0/)
+  })
+
   it('keeps the dialog footer visible when the body scrolls', () => {
     // The branch's headline UX fix: a large pasted table used to scroll
     // Insert chart out of sight along with the rest of the dialog body.
