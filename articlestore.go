@@ -26,7 +26,7 @@ type articleRecord struct {
 	Status      string `json:"status"`
 }
 
-// articleStore is <data>/hermes/articles.json: an object of records keyed by
+// articleStore is <dataDir>/articles.json: an object of records keyed by
 // article id, read-merged-written under one lock.
 type articleStore struct {
 	mu   sync.Mutex
@@ -67,13 +67,23 @@ func (s *articleStore) get(id string) (articleRecord, bool, error) {
 	return r, ok, nil
 }
 
-// put stores one record. A corrupt file is replaced rather than blocking
-// every later publish.
+// put stores one record. A file that does not parse is kept as
+// articles.json.corrupt and replaced, so it cannot block every later publish;
+// any other read error is returned and nothing is overwritten.
 func (s *articleStore) put(id string, r articleRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	m, err := s.load()
 	if err != nil {
+		var syn *json.SyntaxError
+		var typ *json.UnmarshalTypeError
+		if !errors.As(err, &syn) && !errors.As(err, &typ) {
+			return err
+		}
+		// Keep the unreadable file for recovery by hand, then start afresh.
+		if err := os.Rename(s.file, s.file+".corrupt"); err != nil {
+			return err
+		}
 		m = map[string]articleRecord{}
 	}
 	m[id] = r

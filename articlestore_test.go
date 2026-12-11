@@ -57,6 +57,9 @@ func TestArticleStoreCorruptFile(t *testing.T) {
 	if err := s.put("art_a", articleRecord{Version: 1}); err != nil {
 		t.Fatal(err)
 	}
+	if b, err := os.ReadFile(filepath.Join(dir, "articles.json.corrupt")); err != nil || string(b) != "garbage{" {
+		t.Fatalf("corrupt copy: %q %v", b, err)
+	}
 	if r, ok, err := s.get("art_a"); err != nil || !ok || r.Version != 1 {
 		t.Fatalf("after put: %+v ok=%v err=%v", r, ok, err)
 	}
@@ -78,5 +81,19 @@ func TestFrontmatterArticleID(t *testing.T) {
 		if got := frontmatterArticleID([]byte(c.doc)); got != c.want {
 			t.Errorf("%s: got %q want %q", c.name, got, c.want)
 		}
+	}
+}
+
+func TestArticleStoreUnreadableFileIsNotOverwritten(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "articles.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s := newArticleStore(dir)
+	if err := s.put("art_a", articleRecord{Version: 1}); err == nil {
+		t.Fatal("put should fail when the file cannot be read")
+	}
+	if fi, err := os.Stat(filepath.Join(dir, "articles.json")); err != nil || !fi.IsDir() {
+		t.Fatalf("path was overwritten: %v", err)
 	}
 }
