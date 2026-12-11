@@ -62,6 +62,7 @@ export async function prepareArticle(input: {
   crossrefs: { missing: MissingReference[]; duplicates: DuplicateLabel[] }
   deps: {
     readImage: (src: string) => Promise<ExportImage>
+    readRemoteImage: (url: string) => Promise<ExportImage>
     toPng: (dataUri: string, scale?: number) => Promise<string>
     canvasToPng: (c: HTMLCanvasElement) => string
   }
@@ -82,6 +83,32 @@ export async function prepareArticle(input: {
     saved: input.docPath !== '',
   })
   return { details, checks, built: { ...built, references }, docPath: input.docPath, source: input.markdown }
+}
+
+/**
+ * Remote images downloaded for the Publish dialog, kept by URL while it is
+ * open: the article is rebuilt on every edit, and typing must not download
+ * them again. A download that failed is kept too; one that threw is not.
+ */
+export function remoteImageCache(download: (url: string) => Promise<ExportImage>): {
+  read: (url: string) => Promise<ExportImage>
+  clear: () => void
+} {
+  const kept = new Map<string, Promise<ExportImage>>()
+  return {
+    read(url) {
+      let p = kept.get(url)
+      if (!p) {
+        p = download(url)
+        kept.set(url, p)
+        p.catch(() => {
+          if (kept.get(url) === p) kept.delete(url)
+        })
+      }
+      return p
+    },
+    clear: () => kept.clear(),
+  }
 }
 
 /**

@@ -82,8 +82,10 @@ export function articleChecks(input: {
   }
   for (const r of input.built.imageResults) {
     const line = imageLine(input.markdown, r.src)
-    if (r.status === 'not_found') {
+    if (r.status === 'not_found' && !/^https?:\/\//i.test(r.src)) {
       add(out, { kind: 'missing_image', level: 'warning', label: `${r.src} was not found`, line })
+    } else if (/^https?:\/\//i.test(r.src) && (r.status === 'not_found' || r.status === 'unreadable')) {
+      add(out, { kind: 'remote_image', level: 'warning', label: `${r.src} could not be downloaded`, line })
     } else if (r.status === 'remote') {
       add(out, {
         kind: 'remote_image',

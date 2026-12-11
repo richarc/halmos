@@ -6,6 +6,7 @@ import {
   blockingProblems,
   prepareArticle,
   prepareFailure,
+  remoteImageCache,
   publishMenuAction,
   publishRequest,
   recordArticleId,
@@ -88,6 +89,7 @@ describe('prepareArticle', () => {
       crossrefs: { missing: [{ key: 'fig:gone', line: 9 }], duplicates: [] },
       deps: {
         readImage: vi.fn(),
+        readRemoteImage: vi.fn(async () => ({ base64: '', mime: '', error: 'not_found' })),
         toPng: vi.fn(),
         canvasToPng: vi.fn(),
       },
@@ -108,9 +110,62 @@ describe('prepareArticle', () => {
       bibliographyMissing: false,
       unknown: [],
       crossrefs: { missing: [], duplicates: [] },
-      deps: { readImage: vi.fn(), toPng: vi.fn(), canvasToPng: vi.fn() },
+      deps: { readImage: vi.fn(), readRemoteImage: vi.fn(), toPng: vi.fn(), canvasToPng: vi.fn() },
     })
     expect(p.checks).toContainEqual({ kind: 'unsaved', level: 'error', label: 'Save the document before publishing' })
+  })
+})
+
+describe('remoteImageCache', () => {
+  const png = { base64: 'AA', mime: 'image/png', error: '' }
+
+  it('downloads each URL once until cleared', async () => {
+    const read = vi.fn(async () => png)
+    const cache = remoteImageCache(read)
+    expect(await cache.read('https://x/a.png')).toEqual(png)
+    await cache.read('https://x/a.png')
+    await Promise.all([cache.read('https://x/b.png'), cache.read('https://x/b.png')])
+    expect(read).toHaveBeenCalledTimes(2)
+    cache.clear()
+    await cache.read('https://x/a.png')
+    expect(read).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps a failed download but not one that threw', async () => {
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce({ base64: '', mime: '', error: 'unreadable' })
+      .mockRejectedValueOnce(new Error('x'))
+      .mockResolvedValue(png)
+    const cache = remoteImageCache(read)
+    expect((await cache.read('https://x/a.png')).error).toBe('unreadable')
+    expect((await cache.read('https://x/a.png')).error).toBe('unreadable')
+    await expect(cache.read('https://x/b.png')).rejects.toThrow('x')
+    expect(await cache.read('https://x/b.png')).toEqual(png)
+    expect(read).toHaveBeenCalledTimes(3)
+  })
+
+  it('serves rebuilds of the article from the cache', async () => {
+    const read = vi.fn(async () => png)
+    const cache = remoteImageCache(read)
+    const root = document.createElement('div')
+    root.innerHTML = '<img src="https://x/a.png">'
+    const build = () =>
+      prepareArticle({
+        root,
+        markdown: DOC,
+        docPath: '/docs/tides.md',
+        bibText: '',
+        bibliographyMissing: false,
+        unknown: [],
+        crossrefs: { missing: [], duplicates: [] },
+        deps: { readImage: vi.fn(), readRemoteImage: cache.read, toPng: vi.fn(), canvasToPng: vi.fn() },
+      })
+    const first = await build()
+    const second = await build()
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(second.built.images).toEqual(first.built.images)
+    expect(second.built.images).toEqual({ 'images/1.png': 'AA' })
   })
 })
 

@@ -100,7 +100,7 @@ refuse.
 - citations that are not in the bibliography, or a bibliography that did
   not load
 - images that were not found
-- remote images; save them beside the document so they can be sent
+- images on the web that could not be downloaded
 - charts and diagrams that do not draw
 - maths that does not typeset
 - cross-references with no target, and labels used twice
@@ -119,7 +119,9 @@ Both the bare form and the `https://orcid.org/…` form work.
 
 The page is the preview's sheet, without the title block, which the page
 draws itself from the details. Images beside the document are sent with
-it. Charts and diagrams are sent as drawn.
+it. Images on the web are downloaded when you publish and sent with it
+too, because Halmos Pub shows only images it holds; one that cannot be
+downloaded is listed in the check. Charts and diagrams are sent as drawn.
 
 Halmos Pub cleans the page and removes anything that could run code or
 that its pages do not allow. If that removes something, the dialog tells

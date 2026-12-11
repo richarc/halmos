@@ -13,10 +13,15 @@ const png = (b = 'AAAA') => ({ base64: b, mime: 'image/png', error: '' })
 function deps(over: Record<string, unknown> = {}) {
   return {
     readImage: vi.fn(async (src: string) => (src.endsWith('.jpg') ? { base64: 'JJJJ', mime: 'image/jpeg', error: '' } : png())),
+    readRemoteImage: vi.fn(async (url: string) => (url.endsWith('.jpg') ? { base64: 'RJRJ', mime: 'image/jpeg', error: '' } : png('RRRR'))),
     toPng: vi.fn(async () => 'PPPP'),
     canvasToPng: vi.fn(() => 'CCCC'),
     ...over,
-  } as never as Parameters<typeof buildArticle>[1] & { readImage: ReturnType<typeof vi.fn>; toPng: ReturnType<typeof vi.fn> }
+  } as never as Parameters<typeof buildArticle>[1] & {
+    readImage: ReturnType<typeof vi.fn>
+    readRemoteImage: ReturnType<typeof vi.fn>
+    toPng: ReturnType<typeof vi.fn>
+  }
 }
 
 describe('buildArticle', () => {
@@ -72,12 +77,60 @@ describe('buildArticle', () => {
     expect(r2.imageResults).toEqual([{ src: 'a.svg', status: 'unsupported' }])
   })
 
-  it('leaves remote and data images', async () => {
-    const r = await buildArticle(sheet('<img src="https://x.test/a.png"><img src="data:image/png;base64,AA">'), deps())
-    expect(r.html).toContain('src="https://x.test/a.png"')
+  it('downloads remote images and keys them with the local ones', async () => {
+    const d = deps()
+    const r = await buildArticle(
+      sheet(
+        `<img src="https://x.test/a.png"><img src="${route('figs/b.jpg')}"><img src="http://x.test/c.jpg"><img src="https://x.test/a.png">`,
+      ),
+      d,
+    )
+    expect(r.html).toBe('<img src="images/1.png"><img src="images/2.jpg"><img src="images/3.jpg"><img src="images/1.png">')
+    expect(r.images).toEqual({ 'images/1.png': 'RRRR', 'images/2.jpg': 'JJJJ', 'images/3.jpg': 'RJRJ' })
+    expect(d.readRemoteImage).toHaveBeenCalledTimes(2)
+    expect(d.readRemoteImage).toHaveBeenCalledWith('https://x.test/a.png')
+    expect(d.readImage).toHaveBeenCalledTimes(1)
+    expect(r.imageResults).toEqual([
+      { src: 'https://x.test/a.png', status: 'sent' },
+      { src: 'figs/b.jpg', status: 'sent' },
+      { src: 'http://x.test/c.jpg', status: 'sent' },
+    ])
+  })
+
+  it('rasterises a downloaded SVG and keeps the URL of one that failed', async () => {
+    const d = deps({
+      readRemoteImage: vi.fn(async (url: string) =>
+        url.endsWith('.svg')
+          ? { base64: 'SVG=', mime: 'image/svg+xml', error: '' }
+          : { base64: '', mime: '', error: url.includes('big') ? 'too_large' : 'not_found' },
+      ),
+    })
+    const r = await buildArticle(
+      sheet('<img src="https://x.test/d.svg"><img src="https://x.test/gone.png"><img src="https://x.test/big.png">'),
+      d,
+    )
+    expect(d.toPng).toHaveBeenCalledWith('data:image/svg+xml;base64,SVG=', 1)
+    expect(r.html).toBe('<img src="images/1.png"><img src="https://x.test/gone.png"><img src="https://x.test/big.png">')
+    expect(r.imageResults).toEqual([
+      { src: 'https://x.test/d.svg', status: 'sent' },
+      { src: 'https://x.test/gone.png', status: 'not_found' },
+      { src: 'https://x.test/big.png', status: 'too_large' },
+    ])
+  })
+
+  it('reports a download that threw as unreadable', async () => {
+    const d = deps({ readRemoteImage: vi.fn(async () => { throw new Error('x') }) })
+    const r = await buildArticle(sheet('<img src="https://x.test/a.png">'), d)
+    expect(r.imageResults).toEqual([{ src: 'https://x.test/a.png', status: 'unreadable' }])
+  })
+
+  it('leaves data images', async () => {
+    const d = deps()
+    const r = await buildArticle(sheet('<img src="data:image/png;base64,AA">'), d)
     expect(r.html).toContain('src="data:image/png;base64,AA"')
-    expect(r.imageResults.map((x) => x.status)).toEqual(['remote', 'remote'])
+    expect(r.imageResults.map((x) => x.status)).toEqual(['remote'])
     expect(r.images).toEqual({})
+    expect(d.readRemoteImage).not.toHaveBeenCalled()
   })
 
   it('replaces a canvas chart', async () => {

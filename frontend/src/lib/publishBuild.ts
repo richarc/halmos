@@ -40,6 +40,8 @@ export async function buildArticle(
   root: HTMLElement,
   deps: {
     readImage: (src: string) => Promise<ExportImage>
+    /** Downloads an http(s) image the document links to. */
+    readRemoteImage: (url: string) => Promise<ExportImage>
     toPng: (dataUri: string, scale?: number) => Promise<string>
     canvasToPng: (c: HTMLCanvasElement) => string
   },
@@ -55,37 +57,41 @@ export async function buildArticle(
   const images: Record<string, string> = {}
   const imageResults: ImageResult[] = []
 
-  // Distinct local sources, in document order, each read once.
+  // Distinct sources, local and downloaded, in document order, each read
+  // once. Local ones are keyed by their source, remote ones by their URL.
   const outcomes = new Map<string, { key: string; status: ImageStatus } | { status: ImageStatus }>()
   let n = 0
   for (const img of sheet.querySelectorAll('img')) {
     const raw = img.getAttribute('src') ?? ''
     const local = localImageSource(raw)
-    if (local === null) {
+    const remote = local === null && /^https?:\/\//i.test(raw)
+    if (local === null && !remote) {
       if (!imageResults.some((r) => r.src === raw)) imageResults.push({ src: raw, status: 'remote' })
       continue
     }
-    let outcome = outcomes.get(local)
+    const src = local ?? raw
+    const id = `${remote ? 'remote' : 'local'}:${src}`
+    let outcome = outcomes.get(id)
     if (!outcome) {
-      outcome = await readOne(local, n + 1)
+      outcome = await readOne(remote ? () => deps.readRemoteImage(src) : () => deps.readImage(src), n + 1)
       if ('key' in outcome) n++
-      outcomes.set(local, outcome)
-      imageResults.push({ src: local, status: outcome.status })
+      outcomes.set(id, outcome)
+      imageResults.push({ src, status: outcome.status })
     }
     // An image not sent keeps the source as the document wrote it: the
     // preview's route carries the document's absolute path.
-    img.setAttribute('src', 'key' in outcome ? outcome.key : local)
+    img.setAttribute('src', 'key' in outcome ? outcome.key : src)
   }
 
-  async function readOne(src: string, num: number) {
+  async function readOne(reader: () => Promise<ExportImage>, num: number) {
     let read: ExportImage
     try {
-      read = await deps.readImage(src)
+      read = await reader()
     } catch {
       return { status: 'unreadable' as ImageStatus }
     }
     if (read.error) {
-      const known = ['not_found', 'too_large', 'unreadable']
+      const known = ['not_found', 'too_large', 'unreadable', 'unsupported']
       return { status: (known.includes(read.error) ? read.error : 'unreadable') as ImageStatus }
     }
     let ext = EXT[read.mime]

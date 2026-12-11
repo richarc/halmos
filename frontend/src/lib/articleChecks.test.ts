@@ -55,7 +55,7 @@ describe('articleChecks', () => {
           images: {},
           imageResults: [
             { src: 'figs/a.png', status: 'not_found' },
-            { src: 'https://x/y.png', status: 'remote' },
+            { src: 'https://x/y.png', status: 'not_found' },
           ],
         },
         crossrefs: {
@@ -71,7 +71,7 @@ describe('articleChecks', () => {
         {
           kind: 'remote_image',
           level: 'warning',
-          label: 'https://x/y.png is not on your Mac: save it beside the document',
+          label: 'https://x/y.png could not be downloaded',
           line: 7,
         },
         { kind: 'citation', level: 'warning', label: '[@nobody] is not in the bibliography', line: 3 },
@@ -83,6 +83,25 @@ describe('articleChecks', () => {
       ]),
     )
     expect(checks).toHaveLength(8)
+  })
+
+  it('warns of a download that failed, and of an image that cannot be sent', () => {
+    const checks = articleChecks(
+      input({
+        built: {
+          html: '',
+          images: {},
+          imageResults: [
+            { src: 'https://x/y.png', status: 'unreadable' },
+            { src: 'data:image/png;base64,AA', status: 'remote' },
+          ],
+        },
+      }),
+    )
+    expect(checks).toEqual([
+      { kind: 'remote_image', level: 'warning', label: 'https://x/y.png could not be downloaded', line: 7 },
+      { kind: 'remote_image', level: 'warning', label: 'data:image/png;base64,AA is not on your Mac: save it beside the document' },
+    ])
   })
 
   it('makes unsendable images errors', () => {

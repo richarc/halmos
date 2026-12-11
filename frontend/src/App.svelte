@@ -15,6 +15,7 @@
     publishMenuAction,
     publishRequest,
     recordArticleId,
+    remoteImageCache,
     type Prepared,
   } from './lib/publishFlow'
   import { publishMessage } from './lib/publishMessages'
@@ -1136,6 +1137,8 @@
   /** True from Publish pressed until the portal answers. */
   let publishSending = false
   let publishGeneration = 0
+  // Downloads for the open dialog, so rebuilding on each edit fetches nothing again.
+  const publishRemoteImages = remoteImageCache((url) => PortalService.ReadRemoteImage(url))
   let unpublishAsk = $state<{ id: string; title: string } | null>(null)
 
   const publishBlocked = () => showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen
@@ -1228,7 +1231,12 @@
         bibliographyMissing,
         unknown,
         crossrefs: lastCrossrefs,
-        deps: { readImage: (src) => PortalService.ReadExportImage(docPath, src), toPng, canvasToPng },
+        deps: {
+          readImage: (src) => PortalService.ReadExportImage(docPath, src),
+          readRemoteImage: publishRemoteImages.read,
+          toPng,
+          canvasToPng,
+        },
       })
     } catch (err) {
       if (generation !== publishGeneration || !publishOpen) return null
@@ -1302,6 +1310,7 @@
 
   function closePublish() {
     preparePublishSoon.cancel()
+    publishRemoteImages.clear()
     publishGeneration++
     publishOpen = false
     publishPrepared = null
