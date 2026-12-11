@@ -16,6 +16,8 @@
     open: boolean
     /** Rebuilt by App when the text changes; null while the first build runs. */
     prepared: Prepared | null
+    /** Set when building the article failed: said instead of the details. */
+    prepareError?: string
     target: PublishTarget
     /** `licence` is the picker's choice; null when the document sets it. */
     onpublish: (licence: LicenceId | null, asNewArticle: boolean) => Promise<PublishResult>
@@ -23,7 +25,7 @@
     onclose: () => void
   }
 
-  const { open, prepared, target, onpublish, onjump, onclose }: Props = $props()
+  const { open, prepared, prepareError = '', target, onpublish, onjump, onclose }: Props = $props()
 
   let chosen = $state<LicenceId | null>(null)
   let phase = $state<'details' | 'sending' | 'done'>('details')
@@ -55,7 +57,7 @@
 
   const details = $derived(prepared ? withChosenLicence(prepared.details, chosen) : null)
   const blocked = $derived(prepared === null || blockingProblems(prepared, chosen) > 0)
-  const message = $derived(error ? publishMessage(error) : null)
+  const message = $derived(error && !prepareError ? publishMessage(error) : null)
   // The picker says itself that a licence is needed.
   const detailErrors = $derived(
     details?.errors.filter((e) => details.licenceFromDocument || e.field !== 'licence') ?? [],
@@ -133,6 +135,11 @@
     if (error?.actionURL) void PortalService.OpenPortalURL(error.actionURL)
   }
 
+  // The address comes from the portal; only a web page is opened.
+  function openArticle() {
+    if (result?.url.startsWith('https://')) void Browser.OpenURL(result.url)
+  }
+
   async function copyLink() {
     if (!result) return
     await navigator.clipboard?.writeText(result.url)
@@ -171,7 +178,9 @@
       </p>
     {/if}
 
-    {#if prepared === null || details === null}
+    {#if prepareError}
+      <p class="publish-message" role="alert">{prepareError}</p>
+    {:else if prepared === null || details === null}
       <p class="dialog-hint">Preparing the article…</p>
     {:else}
       <h3 class="publish-heading">Details</h3>
@@ -271,7 +280,15 @@
       <button class="primary" disabled>Publishing…</button>
     {:else if phase === 'done'}
       <button class="dialog-alt" onclick={() => void copyLink()}>{copied ? 'Copied' : 'Copy Link'}</button>
-      <button onclick={() => result && void Browser.OpenURL(result.url)}>Open in Browser</button>
+      <button onclick={openArticle}>Open in Browser</button>
+      <button class="primary" onclick={onclose}>Close</button>
+    {:else if prepareError}
+      <button class="primary" onclick={onclose}>Close</button>
+    {:else if message?.offer === 'notice'}
+      <!-- A taken-down article cannot gain versions: no Publish to offer. -->
+      {#if noticeURL}
+        <button class="dialog-alt" onclick={() => void PortalService.OpenPortalURL(noticeURL)}>View the Notice</button>
+      {/if}
       <button class="primary" onclick={onclose}>Close</button>
     {:else if message?.offer === 'conflict'}
       <button onclick={onclose}>Cancel</button>
@@ -286,8 +303,6 @@
         <button class="dialog-alt" onclick={offerPortal}>Read the Terms</button>
       {:else if message?.offer === 'suspended'}
         <button class="dialog-alt" onclick={offerPortal}>Learn More</button>
-      {:else if message?.offer === 'notice' && noticeURL}
-        <button class="dialog-alt" onclick={() => void PortalService.OpenPortalURL(noticeURL)}>View the Notice</button>
       {/if}
       <button onclick={onclose}>Cancel</button>
       {#if target.kind === 'copy'}

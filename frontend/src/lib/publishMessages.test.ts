@@ -62,7 +62,17 @@ describe('publishMessage', () => {
     expect(m.text).toBe(messageFor(err(401, code), 'docx').text)
   })
 
-  it.each(['network', 'busy', 'service_unavailable', 'keychain', 'misconfigured'])(
+  it.each([
+    ['busy', 'Halmos Pub is busy. Try again in a moment.'],
+    ['service_unavailable', 'Halmos Pub is restarting. Try again in a minute.'],
+  ])('%s has its own publishing wording', (code, text) => {
+    const m = publishMessage(err(503, code))
+    expect(m.offer).toBeNull()
+    expect(m.text).toBe(text)
+    expect(m.text).not.toMatch(/export/i)
+  })
+
+  it.each(['network', 'keychain', 'misconfigured'])(
     '%s says what export says',
     (code) => {
       const m = publishMessage(err(0, code))

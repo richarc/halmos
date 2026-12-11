@@ -92,9 +92,31 @@ export async function prepareArticle(input: {
 export async function recordArticleId(
   id: string,
   doc: { text: () => string; replace: (text: string) => void; save: () => Promise<boolean> },
-): Promise<'unchanged' | 'saved' | 'unsaved'> {
+): Promise<'unchanged' | 'saved' | 'unsaved' | 'unwritten'> {
   const text = doc.text()
   if (parseFrontmatter(text)[ARTICLE_KEY] === id) return 'unchanged'
-  doc.replace(withArticleId(text, id))
+  const next = withArticleId(text, id)
+  // Written only if every reader would read this id back from it.
+  if (parseFrontmatter(next)[ARTICLE_KEY] !== id) return 'unwritten'
+  doc.replace(next)
   return (await doc.save()) ? 'saved' : 'unsaved'
+}
+
+/**
+ * What File → Publish… and Unpublish… do given the Publish dialog's state:
+ * Publish… brings an open dialog forward rather than starting again, and
+ * Unpublish… waits until the dialog is closed and nothing is being sent.
+ */
+export function publishMenuAction(
+  item: 'publish' | 'unpublish',
+  state: { open: boolean; sending: boolean },
+): 'open' | 'focus' | 'ask' | 'refuse' {
+  if (item === 'publish') return state.open ? 'focus' : 'open'
+  return state.open || state.sending ? 'refuse' : 'ask'
+}
+
+/** What the Publish dialog says when building the article threw. */
+export function prepareFailure(err: unknown): string {
+  const reason = err instanceof Error ? err.message : typeof err === 'string' ? err : ''
+  return reason ? `Could not prepare the article: ${reason}` : 'Could not prepare the article.'
 }

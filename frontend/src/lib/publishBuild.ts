@@ -71,7 +71,9 @@ export async function buildArticle(
       outcomes.set(local, outcome)
       imageResults.push({ src: local, status: outcome.status })
     }
-    if ('key' in outcome) img.setAttribute('src', outcome.key)
+    // An image not sent keeps the source as the document wrote it: the
+    // preview's route carries the document's absolute path.
+    img.setAttribute('src', 'key' in outcome ? outcome.key : local)
   }
 
   async function readOne(src: string, num: number) {

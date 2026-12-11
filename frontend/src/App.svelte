@@ -9,7 +9,14 @@
   import ConnectDialog, { type ConnectState } from './ConnectDialog.svelte'
   import PublishDialog from './PublishDialog.svelte'
   import { plainText, type LicenceId } from './lib/articleDetails'
-  import { prepareArticle, publishRequest, recordArticleId, type Prepared } from './lib/publishFlow'
+  import {
+    prepareArticle,
+    prepareFailure,
+    publishMenuAction,
+    publishRequest,
+    recordArticleId,
+    type Prepared,
+  } from './lib/publishFlow'
   import { publishMessage } from './lib/publishMessages'
   import type { DuplicateLabel, MissingReference } from './lib/crossrefTargets'
   import AccountDialog from './AccountDialog.svelte'
@@ -1124,12 +1131,30 @@
   let publishOpen = $state(false)
   let publishTarget = $state<PublishTarget>({ kind: 'new', articleID: '', version: 0, licence: '', url: '', originalPath: '' })
   let publishPrepared = $state.raw<Prepared | null>(null)
+  /** Set when the last build threw; the dialog says it and offers no Publish. */
+  let publishPrepareError = $state('')
+  /** True from Publish pressed until the portal answers. */
+  let publishSending = false
   let publishGeneration = 0
   let unpublishAsk = $state<{ id: string; title: string } | null>(null)
 
   const publishBlocked = () => showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen
 
+  // A second Publish… while the dialog is open brings it forward: starting
+  // again would rebuild under the author and could race a send in flight.
+  function focusPublishDialog() {
+    const d = document.querySelector<HTMLDialogElement>('dialog.publish-dialog')
+    const button =
+      d?.querySelector<HTMLButtonElement>('.modal-buttons .primary:not(:disabled)') ??
+      d?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+    button?.focus()
+  }
+
   async function openPublish() {
+    if (publishMenuAction('publish', { open: publishOpen, sending: publishSending }) === 'focus') {
+      focusPublishDialog()
+      return
+    }
     if (publishBlocked()) return
     // Images and the bibliography resolve against the document's folder,
     // and the id is written into the file.
@@ -1167,41 +1192,53 @@
     }
     publishTarget = t
     publishPrepared = null
+    publishPrepareError = ''
     publishOpen = true
     void preparePublish()
   }
 
   // Builds from the text as it is now, rendered into the preview first so
-  // the two agree. A build that a newer one overtook is dropped.
+  // the two agree. A build that a newer one overtook is dropped. A build that
+  // throws leaves no article to send: the dialog says why and offers no
+  // Publish until a later build succeeds.
   async function preparePublish(): Promise<Prepared | null> {
     const generation = ++publishGeneration
     const docPath = path ?? ''
     const source = content
-    updatePreview.cancel()
-    renderInto(source)
-    flushSync()
-    const root = await preview.exportRoot()
-    let bibText = ''
-    let bibliographyMissing = false
-    if (fmBibliography && docPath) {
-      try {
-        bibText = await DocumentService.ReadBibliography(fmBibliography, docPath)
-      } catch {
-        bibliographyMissing = true
+    let p: Prepared
+    try {
+      updatePreview.cancel()
+      renderInto(source)
+      flushSync()
+      const root = await preview.exportRoot()
+      let bibText = ''
+      let bibliographyMissing = false
+      if (fmBibliography && docPath) {
+        try {
+          bibText = await DocumentService.ReadBibliography(fmBibliography, docPath)
+        } catch {
+          bibliographyMissing = true
+        }
       }
+      p = await prepareArticle({
+        root,
+        markdown: source,
+        docPath,
+        bibText,
+        bibliographyMissing,
+        unknown,
+        crossrefs: lastCrossrefs,
+        deps: { readImage: (src) => PortalService.ReadExportImage(docPath, src), toPng, canvasToPng },
+      })
+    } catch (err) {
+      if (generation !== publishGeneration || !publishOpen) return null
+      publishPrepared = null
+      publishPrepareError = prepareFailure(err)
+      return null
     }
-    const p = await prepareArticle({
-      root,
-      markdown: source,
-      docPath,
-      bibText,
-      bibliographyMissing,
-      unknown,
-      crossrefs: lastCrossrefs,
-      deps: { readImage: (src) => PortalService.ReadExportImage(docPath, src), toPng, canvasToPng },
-    })
     if (generation !== publishGeneration || !publishOpen) return null
     publishPrepared = p
+    publishPrepareError = ''
     return p
   }
 
@@ -1231,12 +1268,18 @@
         error: { status: 0, code: 'changed' },
       }
     }
-    const r = await PortalService.Publish(req)
+    let r: PublishResult
+    publishSending = true
+    try {
+      r = await PortalService.Publish(req)
+    } finally {
+      publishSending = false
+    }
     if (r.error) {
       // The portal holds a newer version: the next try builds on it.
       if (r.error.code === 'version_conflict' && r.error.version) publishTarget = { ...publishTarget, version: r.error.version }
       if (publishMessage(r.error).offer === 'connect') {
-        publishOpen = false
+        closePublish()
         pendingExport = 'publish'
         connectState = { kind: 'ask' }
       }
@@ -1253,6 +1296,7 @@
       save,
     })
     if (kept === 'unsaved') toast('Published. Save the document to keep its link to the article.')
+    if (kept === 'unwritten') toast(`Published, but the article's id (${r.id}) could not be written into the document.`)
     return r
   }
 
@@ -1261,9 +1305,14 @@
     publishGeneration++
     publishOpen = false
     publishPrepared = null
+    publishPrepareError = ''
   }
 
   function requestUnpublish() {
+    if (publishMenuAction('unpublish', { open: publishOpen, sending: publishSending }) === 'refuse') {
+      toast('Close the Publish dialog first.')
+      return
+    }
     if (publishBlocked()) return
     const id = fm['halmos-article']
     if (!id) {
@@ -2511,6 +2560,7 @@
   <PublishDialog
     open={publishOpen}
     prepared={publishPrepared}
+    prepareError={publishPrepareError}
     target={publishTarget}
     onpublish={sendPublish}
     onjump={jumpToLine}

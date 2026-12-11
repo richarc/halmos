@@ -44,6 +44,7 @@ let cmp: ReturnType<typeof mount> | undefined
 let props: {
   open: boolean
   prepared: Prepared | null
+  prepareError?: string
   target: PublishTarget
   onpublish: Mock<(licence: LicenceId | null, asNewArticle: boolean) => Promise<PublishResult>>
   onjump: Mock<(line: number) => void>
@@ -319,6 +320,38 @@ describe('PublishDialog', () => {
     pick('CC-BY-4.0')
     button('Publish')!.click()
     await vi.waitFor(() => expect(document.body.textContent).toContain('try again in 2 minutes'))
+  })
+
+  it('a takedown offers only the notice and Close, never another version', async () => {
+    PortalService.Article.mockResolvedValueOnce({
+      id: 'art_1', url: '', status: 'taken_down', version: 3, versions: [],
+      takedown: { scope: 'article', versions: [], grounds: 'x', at: 't', noticeURL: 'https://www.halmoseditor.com/notices/1' },
+    })
+    show({ target: VERSION, onpublish: vi.fn(async () => ({ ...OK, error: { status: 403, code: 'taken_down' } })) })
+    button('Publish Version 4')!.click()
+    await vi.waitFor(() => expect(button('View the Notice')).toBeTruthy())
+    expect(button('Publish Version 4')).toBeUndefined()
+    const labels = [...document.body.querySelectorAll('.modal-buttons button')].map((b) => b.textContent?.trim())
+    expect(labels).toEqual(['View the Notice', 'Close'])
+    button('Close')!.click()
+    expect(props.onclose).toHaveBeenCalled()
+  })
+
+  it('opens only an https address in the browser', async () => {
+    show({ onpublish: vi.fn(async () => ({ ...OK, url: 'file:///etc/passwd' })) })
+    pick('CC-BY-4.0')
+    button('Publish')!.click()
+    await vi.waitFor(() => expect(button('Open in Browser')).toBeTruthy())
+    button('Open in Browser')!.click()
+    expect(Browser.OpenURL).not.toHaveBeenCalled()
+  })
+
+  it('says why a build failed, and offers no Publish', () => {
+    show({ prepared: null, prepareError: 'Could not prepare the article: preview gone' })
+    expect(document.body.textContent).toContain('Could not prepare the article: preview gone')
+    expect(document.body.textContent).not.toContain('Preparing the article…')
+    expect(button('Publish')).toBeUndefined()
+    expect(button('Close')).toBeTruthy()
   })
 
   it('waits for the build', () => {

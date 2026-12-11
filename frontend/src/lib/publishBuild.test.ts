@@ -123,8 +123,22 @@ describe('buildArticle', () => {
     const html = ['a', 'b', 'c'].map((n) => `<img src="${route(n + '.png')}">`).join('')
     const r = await buildArticle(sheet(html), d)
     expect(r.imageResults.map((x) => x.status)).toEqual(['not_found', 'too_large', 'unreadable'])
-    expect(r.html).toContain('/_hermes/image')
+    expect(r.html).toBe('<img src="a.png"><img src="b.png"><img src="c.png">')
     expect(r.images).toEqual({})
+  })
+
+  it('never sends the document path: an image not sent keeps the source as written', async () => {
+    const errs: Record<string, string> = { 'figs/a b.png': 'not_found', '../c.png': 'too_large' }
+    const d = deps({
+      readImage: vi.fn(async (s: string) => (s.endsWith('.svg') ? { base64: 'SSSS', mime: 'image/svg+xml', error: '' } : { base64: '', mime: '', error: errs[s] })),
+      toPng: vi.fn(async () => { throw new Error('x') }),
+    })
+    const doc = (s: string) => `/_hermes/image?doc=%2FUsers%2Fme%2Fsecret%2Fd.md&src=${encodeURIComponent(s)}`
+    const html = ['figs/a b.png', '../c.png', 'd.svg', 'figs/a b.png'].map((n) => `<img src="${doc(n)}">`).join('')
+    const r = await buildArticle(sheet(html), d)
+    expect(r.html).not.toContain('_hermes')
+    expect(r.html).not.toContain('secret')
+    expect(r.html).toBe('<img src="figs/a b.png"><img src="../c.png"><img src="d.svg"><img src="figs/a b.png">')
   })
 })
 

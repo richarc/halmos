@@ -8,8 +8,6 @@ export type PublishOffer = 'handle' | 'terms' | 'suspended' | 'conflict' | 'noti
 
 const SHARED = new Set([
   'network',
-  'busy',
-  'service_unavailable',
   'keychain',
   'misconfigured',
   'no_seat',
@@ -45,6 +43,10 @@ export function publishMessage(err: PortalError): { text: string; offer: Publish
       const minutes = Math.max(1, Math.ceil((err.retryAfterSeconds ?? 60) / 60))
       return { text: `Too many publishes for now; try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`, offer: null }
     }
+    case 'busy':
+      return { text: 'Halmos Pub is busy. Try again in a moment.', offer: null }
+    case 'service_unavailable':
+      return { text: 'Halmos Pub is restarting. Try again in a minute.', offer: null }
     case 'request_timeout':
       return { text: 'The connection was too slow to send the article.', offer: null }
     case 'reauth':

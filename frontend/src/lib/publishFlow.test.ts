@@ -2,7 +2,16 @@
 import { describe, expect, it, vi } from 'vitest'
 import { parseFrontmatter } from './frontmatter'
 import { readArticleDetails } from './articleDetails'
-import { blockingProblems, prepareArticle, publishRequest, recordArticleId, withChosenLicence, type Prepared } from './publishFlow'
+import {
+  blockingProblems,
+  prepareArticle,
+  prepareFailure,
+  publishMenuAction,
+  publishRequest,
+  recordArticleId,
+  withChosenLicence,
+  type Prepared,
+} from './publishFlow'
 
 const DOC = '---\ntitle: Tides\nauthor: Ann Lee\n---\n# Tides\n\nAs [@moon] shows.\n'
 
@@ -131,5 +140,41 @@ describe('recordArticleId', () => {
     const doc = { text: () => text, replace: (t: string) => (text = t), save: vi.fn(async () => false) }
     expect(await recordArticleId('art_9', doc)).toBe('unsaved')
     expect(text).toContain('halmos-article: art_9')
+  })
+
+  it('writes and saves nothing when the id would not read back as written', async () => {
+    const doc = { text: () => DOC, replace: vi.fn(), save: vi.fn(async () => true) }
+    expect(await recordArticleId("'art_9'", doc)).toBe('unwritten')
+    expect(doc.replace).not.toHaveBeenCalled()
+    expect(doc.save).not.toHaveBeenCalled()
+  })
+
+  it('removes a second halmos-article line so the new id is the one read', async () => {
+    let text = '---\nhalmos-article:\nhalmos-article: art_old\n---\n'
+    const doc = { text: () => text, replace: (t: string) => (text = t), save: vi.fn(async () => true) }
+    expect(await recordArticleId('art_9', doc)).toBe('saved')
+    expect(text).toBe('---\nhalmos-article: art_9\n---\n')
+  })
+})
+
+describe('publishMenuAction', () => {
+  it('Publish… brings an open Publish dialog forward instead of starting again', () => {
+    expect(publishMenuAction('publish', { open: false, sending: false })).toBe('open')
+    expect(publishMenuAction('publish', { open: true, sending: false })).toBe('focus')
+    expect(publishMenuAction('publish', { open: true, sending: true })).toBe('focus')
+  })
+
+  it('Unpublish… waits while the Publish dialog is open or a send is in flight', () => {
+    expect(publishMenuAction('unpublish', { open: false, sending: false })).toBe('ask')
+    expect(publishMenuAction('unpublish', { open: true, sending: false })).toBe('refuse')
+    expect(publishMenuAction('unpublish', { open: false, sending: true })).toBe('refuse')
+  })
+})
+
+describe('prepareFailure', () => {
+  it('says the article could not be prepared, and why', () => {
+    expect(prepareFailure(new Error('preview gone'))).toBe('Could not prepare the article: preview gone')
+    expect(prepareFailure('boom')).toBe('Could not prepare the article: boom')
+    expect(prepareFailure(undefined)).toBe('Could not prepare the article.')
   })
 })
