@@ -157,3 +157,26 @@ func TestDecodePortalErrorActionURLAndVersion(t *testing.T) {
 		t.Fatalf("got %+v", e)
 	}
 }
+
+// The frontend measures the body with JSON.stringify, which leaves < > &
+// as they are; do must send what was measured, not json.Marshal's <.
+func TestDoSendsHTMLUnescaped(t *testing.T) {
+	var body []byte
+	var length int64
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ = io.ReadAll(r.Body)
+		length = r.ContentLength
+		w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	if _, perr := testClient(srv).do(context.Background(), "POST", "/articles",
+		map[string]string{"html": `<p>a & b</p>`}, "x", time.Second); perr != nil {
+		t.Fatalf("do: %+v", perr)
+	}
+	if want := `{"html":"<p>a & b</p>"}`; string(body) != want {
+		t.Errorf("sent %s, want %s", body, want)
+	}
+	if length != int64(len(body)) {
+		t.Errorf("Content-Length %d for %d bytes", length, len(body))
+	}
+}

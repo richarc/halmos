@@ -8,6 +8,7 @@ import (
 	"log"
 	"net/url"
 	"os"
+	"regexp"
 )
 
 // File → Publish…: publishing a document to Halmos Pub through the portal
@@ -160,6 +161,48 @@ func (r articleResponse) state() ArticleState {
 
 func articlePath(id string) string { return "/articles/" + url.PathEscape(id) }
 
+// articleIDPattern is what an answer's id must look like before it is used:
+// it is written into the document's frontmatter, so nothing that could
+// break the YAML line (spaces, colons, newlines) gets through.
+var articleIDPattern = regexp.MustCompile(`^[a-z]+_[A-Za-z0-9]{1,64}$`)
+
+// articlePagesHost is where the contract puts every article's url and
+// version_url.
+const articlePagesHost = "halmos.pub"
+
+// articleURLAllowed reports whether an answer's url or version_url may be
+// shown and opened: https on halmos.pub, with no port or user info. A
+// development build pointed at another portal (HALMOS_PORTAL_URL) also
+// accepts that portal's host.
+func articleURLAllowed(raw, origin string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Opaque != "" || u.Port() != "" {
+		return false
+	}
+	if u.Host == articlePagesHost {
+		return true
+	}
+	if origin == productionPortalOrigin {
+		return false
+	}
+	o, err := url.Parse(origin)
+	return err == nil && o.Host != "" && u.Host == o.Host
+}
+
+func (s *PortalService) origin() string {
+	if s.auth == nil {
+		return productionPortalOrigin
+	}
+	return s.auth.client.origin
+}
+
+// validPublish reports whether a §1 or §2 answer can be used. want is the
+// article's id for §2, empty for §1.
+func (s *PortalService) validPublish(out publishResponse, want string) bool {
+	return articleIDPattern.MatchString(out.ID) && (want == "" || out.ID == want) && out.Version > 0 &&
+		articleURLAllowed(out.URL, s.origin()) && articleURLAllowed(out.VersionURL, s.origin())
+}
+
 // PublishTarget answers what publishing the document at docPath, whose
 // frontmatter carries articleID, would do. A record of this Mac's answers
 // without a call; otherwise the portal is asked.
@@ -212,7 +255,7 @@ func (s *PortalService) Publish(req PublishRequest) PublishResult {
 		return PublishResult{Error: perr}
 	}
 	var out publishResponse
-	if err := json.Unmarshal(data, &out); err != nil || out.ID == "" {
+	if err := json.Unmarshal(data, &out); err != nil || !s.validPublish(out, req.ArticleID) {
 		return PublishResult{Error: &PortalError{Status: 200, Code: "server_error"}}
 	}
 	sum := sha256.Sum256([]byte(req.HTML))
@@ -272,8 +315,11 @@ func (s *PortalService) readArticle(method, articleID string) (ArticleState, *Po
 	if perr != nil {
 		return ArticleState{}, perr
 	}
+	// An answer about another article, or with a url off the article
+	// pages' host, is not used.
 	var out articleResponse
-	if err := json.Unmarshal(data, &out); err != nil {
+	if err := json.Unmarshal(data, &out); err != nil || out.ID != articleID || !articleIDPattern.MatchString(out.ID) ||
+		out.Version <= 0 || !articleURLAllowed(out.URL, s.origin()) {
 		return ArticleState{}, &PortalError{Status: 200, Code: "server_error"}
 	}
 	return out.state(), nil

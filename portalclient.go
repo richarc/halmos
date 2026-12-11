@@ -91,18 +91,23 @@ func newPortalClient(origin, version string) *portalClient {
 }
 
 // do sends one request to <origin>/api/v1<path>. A non-nil body is sent as
-// JSON from a bytes.Reader, so it carries a Content-Length and is never
+// JSON, HTML characters unescaped, from a bytes.Reader, so it carries a Content-Length and is never
 // chunked — the portal refuses both alternatives before reading.
 func (c *portalClient) do(ctx context.Context, method, path string, body any, bearer string, timeout time.Duration) ([]byte, *PortalError) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	var reader io.Reader
 	if body != nil {
-		data, err := json.Marshal(body)
-		if err != nil {
+		// HTML is not escaped (< stays <, not \u003c), so the bytes sent are
+		// the bytes the frontend measured with JSON.stringify against the
+		// contract's size limits. The encoder's trailing newline is dropped.
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(body); err != nil {
 			return nil, &PortalError{Code: "invalid_request"}
 		}
-		reader = bytes.NewReader(data)
+		reader = bytes.NewReader(bytes.TrimSuffix(buf.Bytes(), []byte("\n")))
 	}
 	req, err := http.NewRequestWithContext(ctx, method, c.origin+"/api/v1"+path, reader)
 	if err != nil {

@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -205,7 +206,7 @@ func TestPublishStoresRecord(t *testing.T) {
 
 func TestPublishRemovedSum(t *testing.T) {
 	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
-		"/articles": {{201, `{"id":"art_x","version":1,"removed":{"elements":2,"attributes":3}}`, nil}},
+		"/articles": {{201, `{"id":"art_x","url":"https://halmos.pub/@a/p","version_url":"https://halmos.pub/@a/p/v/1","version":1,"removed":{"elements":2,"attributes":3}}`, nil}},
 	}))
 	if res := s.Publish(samplePublish()); res.Removed != 5 {
 		t.Errorf("Removed %d, want 5", res.Removed)
@@ -262,7 +263,7 @@ func TestUnpublish(t *testing.T) {
 
 func TestArticleReadsStateAndTakedown(t *testing.T) {
 	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
-		"/articles/art_x": {{200, `{"id":"art_x","status":"published","version":2,"versions":[],` +
+		"/articles/art_x": {{200, `{"id":"art_x","url":"https://halmos.pub/@a/p","status":"published","version":2,"versions":[],` +
 			`"takedown":{"scope":"version","versions":[1],"grounds":"terms","at":"t","notice_url":"https://www.halmoseditor.com/n/1"}}`, nil}},
 	}))
 	st := s.Article("art_x")
@@ -288,5 +289,89 @@ func TestOpenPortalURLRefusesOffOriginActionURL(t *testing.T) {
 	}
 	if perr := s.OpenPortalURL(f.srv.URL + "/users/handle"); perr != nil {
 		t.Errorf("same-origin action_url refused: %+v", perr)
+	}
+}
+
+// An answer whose id would not be a safe frontmatter value, or whose url or
+// version_url is not an https page on halmos.pub, is refused and not recorded.
+func TestPublishRefusesUntrustedAnswers(t *testing.T) {
+	good := map[string]any{"id": "art_x", "url": "https://halmos.pub/@a/p", "version_url": "https://halmos.pub/@a/p/v/1", "version": 1, "status": "published"}
+	bad := map[string]map[string]any{
+		"id with a newline": {"id": "art_x\nevil: 1"},
+		"id with a space":   {"id": "art x"},
+		"id without prefix": {"id": "x"},
+		"url on http":       {"url": "http://halmos.pub/@a/p"},
+		"url elsewhere":     {"url": "https://evil.test/@a/p"},
+		"url lookalike":     {"url": "https://halmos.pub.evil.test/p"},
+		"url file":          {"url": "file:///etc/passwd"},
+		"version_url":       {"version_url": "https://evil.test/v/1"},
+		"version zero":      {"version": 0},
+	}
+	for name, change := range bad {
+		t.Run(name, func(t *testing.T) {
+			reply := map[string]any{}
+			for k, v := range good {
+				reply[k] = v
+			}
+			for k, v := range change {
+				reply[k] = v
+			}
+			body, _ := json.Marshal(reply)
+			s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{"/articles": {{201, string(body), nil}}}))
+			res := s.Publish(samplePublish())
+			if res.Error == nil || res.Error.Status != 200 || res.Error.Code != "server_error" || res.ID != "" || res.URL != "" {
+				t.Errorf("got %+v", res)
+			}
+			if all, err := s.articles.load(); err != nil || len(all) != 0 {
+				t.Errorf("records %v, %v", all, err)
+			}
+		})
+	}
+}
+
+func TestArticleRefusesUntrustedAnswers(t *testing.T) {
+	for name, reply := range map[string]string{
+		"other id":   `{"id":"art_y","url":"https://halmos.pub/@a/p","status":"published","version":2,"versions":[]}`,
+		"bad url":    `{"id":"art_x","url":"https://evil.test/@a/p","status":"published","version":2,"versions":[]}`,
+		"no version": `{"id":"art_x","url":"https://halmos.pub/@a/p","status":"published","versions":[]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
+				"/articles/art_x": {{200, reply, nil}, {200, reply, nil}, {200, reply, nil}},
+			}))
+			if st := s.Article("art_x"); st.Error == nil || st.Error.Code != "server_error" || st.URL != "" {
+				t.Errorf("Article %+v", st)
+			}
+			if got := s.PublishTarget("/docs/paper.md", "art_x"); got.Error == nil || got.Error.Code != "server_error" || got.URL != "" {
+				t.Errorf("PublishTarget %+v", got)
+			}
+			putRecord(t, s, "art_x", articleRecord{Path: "/docs/paper.md", Version: 2, Status: "published"})
+			if st := s.Unpublish("art_x"); st.Error == nil || st.Error.Code != "server_error" {
+				t.Errorf("Unpublish %+v", st)
+			}
+			if r, _, _ := s.articles.get("art_x"); r.Status != "published" {
+				t.Errorf("record changed to %+v", r)
+			}
+		})
+	}
+}
+
+func TestArticleURLHosts(t *testing.T) {
+	prod := productionPortalOrigin
+	for _, c := range []struct {
+		origin, url string
+		ok          bool
+	}{
+		{prod, "https://halmos.pub/@a/p", true},
+		{prod, "https://www.halmoseditor.com/@a/p", false},
+		{prod, "https://halmos.pub:8443/@a/p", false},
+		{prod, "https://user@halmos.pub/@a/p", false},
+		{"https://tunnel.test", "https://tunnel.test/@a/p", true},
+		{"https://tunnel.test", "https://halmos.pub/@a/p", true},
+		{"https://tunnel.test", "https://other.test/@a/p", false},
+	} {
+		if got := articleURLAllowed(c.url, c.origin); got != c.ok {
+			t.Errorf("articleURLAllowed(%q, %q) = %v", c.url, c.origin, got)
+		}
 	}
 }
