@@ -142,6 +142,123 @@ describe('buildArticle', () => {
   })
 })
 
+describe('buildArticle: Mermaid diagrams', () => {
+  // jsdom does not read a <style> inside an <svg> as a stylesheet (WebKit
+  // does), so the rules Mermaid writes there are also put in the document's
+  // head here, which jsdom cascades.
+  const RULES = [
+    '#m1 { font-family: "trebuchet ms", verdana, arial, sans-serif; font-size: 16px; fill: #333; }',
+    '#m1 .node rect { fill: #ececff; stroke: #9370db; stroke-width: 2px; }',
+    '#m1 .flowchart-link { stroke: #333; fill: none; }',
+    '#m1 .marker { fill: #555; stroke: #555; }',
+    '#m1 .label { color: #333; }',
+    '#m1 .edgeLabel { background-color: rgba(232, 232, 232, 0.8); text-align: center; }',
+    '#m2 { font-family: -apple-system, "Segoe UI", sans-serif; }',
+  ].join('\n')
+  const SVG =
+    `<svg id="m1" xmlns="http://www.w3.org/2000/svg" style="max-width: 200px;"><style>${'#m1 .node rect { fill: #ececff; }'}</style>` +
+    '<defs><marker id="m1_arrow"><path class="marker" d="M0,0L10,5"></path></marker></defs>' +
+    '<g class="node"><rect width="10" height="10"></rect>' +
+    '<foreignObject width="10" height="10"><div class="label" style="display: table-cell; line-height: 1.5;"><span class="edgeLabel"><p>x</p></span></div></foreignObject></g>' +
+    '<path class="flowchart-link" d="M0,0L1,1" marker-end="url(#m1_arrow)"></path>' +
+    '<text>t</text>' +
+    '<rect class="custom" style="fill:#f9f !important;stroke:#333 !important" width="1" height="1"></rect></svg>'
+
+  function mount(body: string): { root: HTMLElement; done: () => void } {
+    const style = document.createElement('style')
+    style.textContent = RULES
+    document.head.append(style)
+    const root = sheet(body)
+    document.body.append(root)
+    return { root, done: () => { style.remove(); root.remove() } }
+  }
+  function parse(html: string): HTMLElement {
+    const el = document.createElement('div')
+    el.innerHTML = html
+    return el
+  }
+
+  it('writes the stylesheet\'s colours and fonts onto the copy and drops the style element', async () => {
+    const { root, done } = mount(`<div class="mermaid-diagram">${SVG}</div>`)
+    try {
+      const out = parse((await buildArticle(root, deps())).html)
+      expect(out.querySelector('style')).toBeNull()
+      const svg = out.querySelector('svg')!
+      expect(svg.getAttribute('fill')).toBe('rgb(51, 51, 51)')
+      expect(svg.getAttribute('font-family')).toBe('"trebuchet ms", verdana, arial, sans-serif')
+      expect(svg.getAttribute('font-size')).toBe('16px')
+      const rect = out.querySelector('.node rect')!
+      expect(rect.getAttribute('fill')).toBe('rgb(236, 236, 255)')
+      expect(rect.getAttribute('stroke')).toBe('rgb(147, 112, 219)')
+      expect(rect.getAttribute('stroke-width')).toBe('2px')
+      expect(out.querySelector('.marker')!.getAttribute('fill')).toBe('rgb(85, 85, 85)')
+      const link = out.querySelector('.flowchart-link')!
+      // WebKit computes fill: none as none; jsdom as transparent black.
+      expect(['none', 'rgba(0, 0, 0, 0)']).toContain(link.getAttribute('fill'))
+      expect(link.getAttribute('stroke')).toBe('rgb(51, 51, 51)')
+      expect(link.getAttribute('marker-end')).toBe('url(#m1_arrow)')
+      // Inherits the root's fill unchanged: nothing written.
+      expect(out.querySelector('text')!.hasAttribute('fill')).toBe(false)
+      // The live preview keeps its style element and gains nothing.
+      expect(root.querySelector('svg style')).not.toBeNull()
+      expect(root.querySelector('.node rect')!.hasAttribute('fill')).toBe(false)
+    } finally {
+      done()
+    }
+  })
+
+  it('writes label styles into the HTML inside foreignObject', async () => {
+    const { root, done } = mount(`<div class="mermaid-diagram">${SVG}</div>`)
+    try {
+      const out = parse((await buildArticle(root, deps())).html)
+      const label = out.querySelector('.label')!.getAttribute('style')!
+      expect(label).toContain('display: table-cell')
+      expect(label).toContain('color: rgb(51, 51, 51)')
+      expect(label).toMatch(/font-family: "trebuchet ms", verdana, arial, sans-serif/)
+      expect(label).toContain('font-size: 16px')
+      expect(label.match(/line-height/g)).toHaveLength(1)
+      const edge = out.querySelector('.edgeLabel')!.getAttribute('style')!
+      expect(edge).toContain('background-color: rgba(232, 232, 232, 0.8)')
+      expect(edge).toContain('text-align: center')
+      expect(out.querySelector('p')!.getAttribute('style')).toContain('color: rgb(51, 51, 51)')
+      expect(out.querySelector('p')!.getAttribute('style')).not.toContain('background-color')
+    } finally {
+      done()
+    }
+  })
+
+  it('drops !important, which the portal refuses, from inline styles', async () => {
+    const { root, done } = mount(`<div class="mermaid-diagram">${SVG}</div>`)
+    try {
+      const out = parse((await buildArticle(root, deps())).html)
+      const custom = out.querySelector('.custom')!
+      expect(custom.getAttribute('style')).toBe('fill:#f9f;stroke:#333')
+    } finally {
+      done()
+    }
+  })
+
+  it('writes only font names the portal accepts', async () => {
+    const { root, done } = mount('<div class="mermaid-diagram"><svg id="m2"><text>t</text></svg></div>')
+    try {
+      const out = parse((await buildArticle(root, deps())).html)
+      expect(out.querySelector('svg')!.getAttribute('font-family')).toBe('"Segoe UI", sans-serif')
+    } finally {
+      done()
+    }
+  })
+
+  it('leaves charts\' SVG alone', async () => {
+    const { root, done } = mount('<div class="vega-lite-chart"><svg id="m1"><style>x{}</style><rect></rect></svg></div>')
+    try {
+      const html = (await buildArticle(root, deps())).html
+      expect(html).toBe('<div class="vega-lite-chart"><svg id="m1"><style>x{}</style><rect></rect></svg></div>')
+    } finally {
+      done()
+    }
+  })
+})
+
 describe('citedReferences', () => {
   it('returns cited entries in first-citation order', () => {
     const e = (id: string) => ({ id, type: 'book' })

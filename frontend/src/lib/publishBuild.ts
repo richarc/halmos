@@ -4,6 +4,7 @@ import type { ExportImage } from '../../bindings/hermes'
 import type { CSLEntry } from './bibliography'
 import { findCitationKeys } from './citationKeys'
 import { cleanSheet, localImageSource } from './htmlExport'
+import { inlineMermaidStyles } from './publishSvg'
 
 export type ImageStatus = 'sent' | 'not_found' | 'too_large' | 'unreadable' | 'unsupported' | 'remote'
 export interface ImageResult {
@@ -122,6 +123,14 @@ export async function buildArticle(
     const img = sheet.ownerDocument.createElement('img')
     img.setAttribute('src', key)
     copy.replaceWith(img)
+  })
+
+  // Mermaid's look is in a <style> the portal does not keep, and computed
+  // styles exist only on the live root: copy them across, pair by pair.
+  const liveSvgs = [...root.querySelectorAll<SVGSVGElement>('.mermaid-diagram > svg')]
+  const svgCopies = [...sheet.querySelectorAll<SVGSVGElement>('.mermaid-diagram > svg')]
+  liveSvgs.forEach((svg, i) => {
+    if (svgCopies[i]) inlineMermaidStyles(svg, svgCopies[i])
   })
 
   return { html: sheet.innerHTML, images, imageResults }
