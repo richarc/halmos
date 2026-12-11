@@ -12,8 +12,8 @@ palette. They have no keyboard shortcut.
 ## Before you start
 
 - **Connect a Halmos account.** Publishing needs one. If the Mac is not
-  connected, Halmos asks you to connect it (Account… in the Halmos menu, or
-  Connect when prompted).
+  connected, Halmos asks you to connect it (Account… in the Halmos Editor
+  menu, or Connect when prompted).
 - **Save the document.** Publish reads the saved file's name and location,
   so an untitled document has to be saved first.
 - **Choose a handle.** The handle is the name in your article's address.
