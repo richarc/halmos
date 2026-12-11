@@ -1,0 +1,142 @@
+// File → Publish…: the rendered preview, cleaned, with its images keyed as
+// files, ready to send to the portal.
+import type { ExportImage } from '../../bindings/hermes'
+import type { CSLEntry } from './bibliography'
+import { findCitationKeys } from './citationKeys'
+import { cleanSheet, localImageSource } from './htmlExport'
+
+export type ImageStatus = 'sent' | 'not_found' | 'too_large' | 'unreadable' | 'unsupported' | 'remote'
+export interface ImageResult {
+  src: string
+  status: ImageStatus
+}
+export type SizeLimit = 'html' | 'image' | 'image_count' | 'images_total' | 'body'
+export interface SizeReport {
+  htmlBytes: number
+  imageCount: number
+  imagesTotal: number
+  requestBytes: number
+  over: SizeLimit[]
+}
+export interface BuiltArticle {
+  html: string
+  images: Record<string, string>
+  imageResults: ImageResult[]
+  references: CSLEntry[]
+}
+
+const MiB = 1024 * 1024
+const MAX_HTML = 8 * MiB
+const MAX_IMAGE = 8 * MiB
+const MAX_IMAGES = 50
+const MAX_IMAGES_TOTAL = 16 * MiB
+const MAX_BODY = 32 * MiB
+
+const EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif' }
+
+/** Builds the article from a clone of the preview's sheet; `root` is never changed. */
+export async function buildArticle(
+  root: HTMLElement,
+  deps: {
+    readImage: (src: string) => Promise<ExportImage>
+    toPng: (dataUri: string, scale?: number) => Promise<string>
+    canvasToPng: (c: HTMLCanvasElement) => string
+  },
+): Promise<Omit<BuiltArticle, 'references'>> {
+  const sheet = root.cloneNode(true) as HTMLElement
+  cleanSheet(sheet)
+
+  sheet
+    .querySelectorAll('[class^="title-block"], [class*=" title-block"]')
+    .forEach((el) => el.remove())
+  sheet.querySelectorAll('[id^="hp-"]').forEach((el) => el.removeAttribute('id'))
+
+  const images: Record<string, string> = {}
+  const imageResults: ImageResult[] = []
+
+  // Distinct local sources, in document order, each read once.
+  const outcomes = new Map<string, { key: string; status: ImageStatus } | { status: ImageStatus }>()
+  let n = 0
+  for (const img of sheet.querySelectorAll('img')) {
+    const raw = img.getAttribute('src') ?? ''
+    const local = localImageSource(raw)
+    if (local === null) {
+      if (!imageResults.some((r) => r.src === raw)) imageResults.push({ src: raw, status: 'remote' })
+      continue
+    }
+    let outcome = outcomes.get(local)
+    if (!outcome) {
+      outcome = await readOne(local, n + 1)
+      if ('key' in outcome) n++
+      outcomes.set(local, outcome)
+      imageResults.push({ src: local, status: outcome.status })
+    }
+    if ('key' in outcome) img.setAttribute('src', outcome.key)
+  }
+
+  async function readOne(src: string, num: number) {
+    let read: ExportImage
+    try {
+      read = await deps.readImage(src)
+    } catch {
+      return { status: 'unreadable' as ImageStatus }
+    }
+    if (read.error) return { status: read.error as ImageStatus }
+    let ext = EXT[read.mime]
+    let data = read.base64
+    if (!ext) {
+      try {
+        data = await deps.toPng(`data:${read.mime};base64,${read.base64}`, 1)
+      } catch {
+        return { status: 'unsupported' as ImageStatus }
+      }
+      if (!data) return { status: 'unsupported' as ImageStatus }
+      ext = 'png'
+    }
+    const key = `images/${num}.${ext}`
+    images[key] = data
+    return { key, status: 'sent' as ImageStatus }
+  }
+
+  let d = 0
+  for (const canvas of sheet.querySelectorAll<HTMLCanvasElement>('.vega-lite-chart canvas')) {
+    const key = `diagrams/${++d}.png`
+    images[key] = deps.canvasToPng(canvas)
+    const img = sheet.ownerDocument.createElement('img')
+    img.setAttribute('src', key)
+    canvas.replaceWith(img)
+  }
+
+  return { html: sheet.innerHTML, images, imageResults }
+}
+
+/** The entries the document cites, in order of first citation. */
+export function citedReferences(markdown: string, entries: CSLEntry[]): CSLEntry[] {
+  const byId = new Map(entries.map((e) => [e.id, e]))
+  const out: CSLEntry[] = []
+  for (const { key } of findCitationKeys(markdown)) {
+    const e = byId.get(key)
+    if (e && !out.includes(e)) out.push(e)
+  }
+  return out
+}
+
+function decodedBytes(b64: string): number {
+  const pad = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0
+  return (b64.length * 3) / 4 - pad
+}
+
+export function measure(html: string, images: Record<string, string>, metadata: unknown): SizeReport {
+  const enc = new TextEncoder()
+  const htmlBytes = enc.encode(html).length
+  const sizes = Object.values(images).map(decodedBytes)
+  const imagesTotal = sizes.reduce((a, b) => a + b, 0)
+  const requestBytes = enc.encode(JSON.stringify({ html, images, metadata })).length
+  const over: SizeLimit[] = []
+  if (htmlBytes > MAX_HTML) over.push('html')
+  if (sizes.some((s) => s > MAX_IMAGE)) over.push('image')
+  if (sizes.length > MAX_IMAGES) over.push('image_count')
+  if (imagesTotal > MAX_IMAGES_TOTAL) over.push('images_total')
+  if (requestBytes > MAX_BODY) over.push('body')
+  return { htmlBytes, imageCount: sizes.length, imagesTotal, requestBytes, over }
+}

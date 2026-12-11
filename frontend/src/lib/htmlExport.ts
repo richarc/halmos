@@ -42,14 +42,7 @@ export async function buildStandaloneHTML(
 ): Promise<string> {
   const sheet = root.cloneNode(true) as HTMLElement
 
-  sheet.querySelectorAll('button, .code-copy, script').forEach((el) => el.remove())
-  for (const el of [sheet, ...sheet.querySelectorAll('*')]) stripActiveAttributes(el)
-
-  // fitMath's factor was measured against the preview pane's width, not the
-  // page this will be read at; without it a wide formula scrolls instead.
-  sheet.querySelectorAll<HTMLElement>('[style*="--math-fit"]').forEach((el) => {
-    el.setAttribute('style', removeDeclaration(el.getAttribute('style') ?? '', '--math-fit'))
-  })
+  cleanSheet(sheet)
 
   await Promise.all(
     [...sheet.querySelectorAll('img')].map(async (img) => {
@@ -88,6 +81,21 @@ ${sheet.outerHTML}
 </body>
 </html>
 `
+}
+
+/**
+ * Removes interactive UI, scripts, active attributes and fitMath's factor from
+ * a cloned sheet, in place. Shared by Export HTML and Publish.
+ */
+export function cleanSheet(sheet: HTMLElement): void {
+  sheet.querySelectorAll('button, .code-copy, script').forEach((el) => el.remove())
+  for (const el of [sheet, ...sheet.querySelectorAll('*')]) stripActiveAttributes(el)
+
+  // fitMath's factor was measured against the preview pane's width, not the
+  // page this will be read at; without it a wide formula scrolls instead.
+  sheet.querySelectorAll<HTMLElement>('[style*="--math-fit"]').forEach((el) => {
+    el.setAttribute('style', removeDeclaration(el.getAttribute('style') ?? '', '--math-fit'))
+  })
 }
 
 const URL_ATTRIBUTES = new Set(['href', 'src', 'xlink:href', 'action', 'formaction'])
@@ -139,7 +147,7 @@ function removeDeclaration(style: string, prop: string): string {
  * The source as the document wrote it, for an image the preview rewrote onto
  * the local image route; null for any other image.
  */
-function localImageSource(src: string): string | null {
+export function localImageSource(src: string): string | null {
   if (!src.startsWith(`${LOCAL_IMAGE_ROUTE}?`)) return null
   return new URLSearchParams(src.slice(src.indexOf('?') + 1)).get('src') ?? ''
 }
