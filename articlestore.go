@@ -1,0 +1,119 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"hermes/internal/fileio"
+)
+
+// articleRecord is what the editor remembers about a published article,
+// keyed by the article id the document's frontmatter carries.
+type articleRecord struct {
+	Path        string `json:"path"`
+	Licence     string `json:"licence"`
+	Version     int    `json:"version"`
+	HTMLSHA256  string `json:"htmlSHA256"`
+	URL         string `json:"url"`
+	VersionURL  string `json:"versionURL"`
+	PublishedAt string `json:"publishedAt"`
+	UpdatedAt   string `json:"updatedAt"`
+	Status      string `json:"status"`
+}
+
+// articleStore is <data>/hermes/articles.json: an object of records keyed by
+// article id, read-merged-written under one lock.
+type articleStore struct {
+	mu   sync.Mutex
+	file string
+}
+
+func newArticleStore(dataDir string) *articleStore {
+	return &articleStore{file: filepath.Join(dataDir, "articles.json")}
+}
+
+// load reads the file; a missing file is an empty set.
+func (s *articleStore) load() (map[string]articleRecord, error) {
+	data, err := os.ReadFile(s.file)
+	if errors.Is(err, os.ErrNotExist) {
+		return map[string]articleRecord{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	m := map[string]articleRecord{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, err
+	}
+	if m == nil {
+		m = map[string]articleRecord{}
+	}
+	return m, nil
+}
+
+func (s *articleStore) get(id string) (articleRecord, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := s.load()
+	if err != nil {
+		return articleRecord{}, false, err
+	}
+	r, ok := m[id]
+	return r, ok, nil
+}
+
+// put stores one record. A corrupt file is replaced rather than blocking
+// every later publish.
+func (s *articleStore) put(id string, r articleRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := s.load()
+	if err != nil {
+		m = map[string]articleRecord{}
+	}
+	m[id] = r
+	data, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.file), 0o755); err != nil {
+		return err
+	}
+	return fileio.WriteFileAtomic(s.file, data, 0o600)
+}
+
+// frontmatterArticleID returns the halmos-article value in the document's
+// leading --- block, or "". The fence rule matches the frontend's: a first
+// line of exactly `---` (trailing spaces allowed), closed by a `---` line.
+func frontmatterArticleID(doc []byte) string {
+	lines := strings.Split(string(bytes.ReplaceAll(doc, []byte("\r\n"), []byte("\n"))), "\n")
+	if len(lines) == 0 || strings.TrimRight(lines[0], " ") != "---" {
+		return ""
+	}
+	for i := 1; i < len(lines); i++ {
+		if strings.TrimRight(lines[i], " ") == "---" {
+			return articleIDIn(lines[1:i])
+		}
+	}
+	return ""
+}
+
+func articleIDIn(lines []string) string {
+	for _, l := range lines {
+		v, ok := strings.CutPrefix(l, "halmos-article:")
+		if !ok {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+			v = v[1 : len(v)-1]
+		}
+		return v
+	}
+	return ""
+}

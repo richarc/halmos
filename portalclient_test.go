@@ -145,3 +145,15 @@ func TestSameOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestDecodePortalErrorActionURLAndVersion(t *testing.T) {
+	resp := &http.Response{StatusCode: 403}
+	e := decodePortalError(resp, []byte(`{"error":"handle_required","action_url":"https://www.halmoseditor.com/users/handle"}`))
+	if e.Code != "handle_required" || e.ActionURL != "https://www.halmoseditor.com/users/handle" {
+		t.Fatalf("got %+v", e)
+	}
+	e = decodePortalError(&http.Response{StatusCode: 409}, []byte(`{"error":"version_conflict","version":3}`))
+	if e.Code != "version_conflict" || e.Version != 3 {
+		t.Fatalf("got %+v", e)
+	}
+}

@@ -40,6 +40,8 @@ type PortalError struct {
 	Limit             string `json:"limit,omitempty"`
 	PricingURL        string `json:"pricingURL,omitempty"`
 	RetryAfterSeconds int    `json:"retryAfterSeconds,omitempty"`
+	ActionURL         string `json:"actionURL,omitempty"`
+	Version           int    `json:"version,omitempty"`
 }
 
 func (e *PortalError) Error() string {
@@ -149,12 +151,15 @@ func decodePortalError(resp *http.Response, data []byte) *PortalError {
 		Reason     string `json:"reason"`
 		Limit      string `json:"limit"`
 		PricingURL string `json:"pricing_url"`
+		ActionURL  string `json:"action_url"`
+		Version    int    `json:"version"`
 	}
 	perr := &PortalError{Status: resp.StatusCode}
 	if err := json.Unmarshal(data, &body); err != nil || body.Error == "" {
 		perr.Code = "server_error"
 	} else {
 		perr.Code, perr.Reason, perr.Limit, perr.PricingURL = body.Error, body.Reason, body.Limit, body.PricingURL
+		perr.ActionURL, perr.Version = body.ActionURL, body.Version
 	}
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
 		perr.RetryAfterSeconds = 2
