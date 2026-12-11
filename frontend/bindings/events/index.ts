@@ -139,6 +139,11 @@ export const MenuOpen = "menu:open";
 export const MenuOpenRecent = "menu:open-recent";
 
 /**
+ * Name of the custom event "menu:publish".
+ */
+export const MenuPublish = "menu:publish";
+
+/**
  * Name of the custom event "menu:save".
  */
 export const MenuSave = "menu:save";
@@ -152,6 +157,11 @@ export const MenuSaveAs = "menu:save-as";
  * Name of the custom event "menu:tutorial".
  */
 export const MenuTutorial = "menu:tutorial";
+
+/**
+ * Name of the custom event "menu:unpublish".
+ */
+export const MenuUnpublish = "menu:unpublish";
 
 /**
  * Name of the custom event "portal:pairing".

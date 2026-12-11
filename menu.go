@@ -133,6 +133,7 @@ func installMenu(app *application.App, win *application.WebviewWindow, docs *Doc
 	cmds.item(file.Add("Print…").SetAccelerator("cmdorctrl+p"), fileP, func() {
 		whenVisible(win.IsVisible(), docs.PrintDocument)
 	}, commandOpts{needsDocument: true})
+	addPublishItems(file, docEmit, cmds)
 
 	addExportMenu(menu, docEmit, cmds)
 	addEditMenu(menu, docEmit, cmds)
@@ -617,6 +618,21 @@ func addExportMenu(menu *application.Menu, emit func(name string, data ...any), 
 	}, doc)
 	cmds.item(export.Add("Export LaTeX…"), exportP, func() {
 		emit("menu:export-pandoc", "latex")
+	}, doc)
+}
+
+// addPublishItems ends the File menu with Publish… and Unpublish…, in their
+// own group. Neither has an accelerator. The frontend holds the document and
+// its details, so Go only emits.
+func addPublishItems(file *application.Menu, emit func(name string, data ...any), cmds *commandSet) {
+	fileP := []string{"File"}
+	doc := commandOpts{needsDocument: true}
+	file.AddSeparator()
+	cmds.item(file.Add("Publish…"), fileP, func() {
+		emit("menu:publish")
+	}, doc)
+	cmds.item(file.Add("Unpublish…"), fileP, func() {
+		emit("menu:unpublish")
 	}, doc)
 }
 

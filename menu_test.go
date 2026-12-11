@@ -687,3 +687,51 @@ func TestHelpMenuHasNoLicencesItem(t *testing.T) {
 		t.Error("Help → Licences is still in the menu; Acknowledgements replaces it")
 	}
 }
+
+// Publish… and Unpublish… close the File menu, in their own group after
+// Print…, with no accelerator, and each emits its event.
+func TestFileMenuHasPublish(t *testing.T) {
+	testApp()
+	file := application.NewMenu()
+	file.Add("Print…")
+	var emitted []string
+	cmds := newCommandSet()
+	addPublishItems(file, func(name string, _ ...any) { emitted = append(emitted, name) }, cmds)
+	want := []string{"Print…", "", "Publish…", "Unpublish…"}
+	for i, label := range want {
+		it := file.ItemAt(i)
+		if it == nil {
+			t.Fatalf("item %d missing, want %q", i, label)
+		}
+		if label == "" {
+			if !it.IsSeparator() {
+				t.Errorf("item %d is %q, want a separator", i, it.Label())
+			}
+			continue
+		}
+		if it.Label() != label {
+			t.Errorf("item %d is %q, want %q", i, it.Label(), label)
+		}
+	}
+	if file.ItemAt(len(want)) != nil {
+		t.Errorf("File has more than %d items", len(want))
+	}
+	for i, ev := range map[int]string{2: "menu:publish", 3: "menu:unpublish"} {
+		it := file.ItemAt(i)
+		if acc := it.GetAccelerator(); acc != "" {
+			t.Errorf("%q has accelerator %q", it.Label(), acc)
+		}
+		clickItem(t, it)
+		if emitted[len(emitted)-1] != ev {
+			t.Errorf("%q emitted %v, want %s", it.Label(), emitted, ev)
+		}
+	}
+	for _, c := range commandsOf(cmds) {
+		if !c.NeedsDocument {
+			t.Errorf("%q does not need a document", c.Label)
+		}
+	}
+	if len(commandsOf(cmds)) != 2 {
+		t.Errorf("want 2 commands, got %d", len(commandsOf(cmds)))
+	}
+}

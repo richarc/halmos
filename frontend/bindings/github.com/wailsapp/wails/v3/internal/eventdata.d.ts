@@ -38,9 +38,11 @@ declare module "@wailsio/runtime" {
             "menu:new": void;
             "menu:open": void;
             "menu:open-recent": string;
+            "menu:publish": void;
             "menu:save": void;
             "menu:save-as": void;
             "menu:tutorial": void;
+            "menu:unpublish": void;
             "portal:pairing": main$0.PairingEvent;
             "recents:changed": void;
             "settings:changed": void;
