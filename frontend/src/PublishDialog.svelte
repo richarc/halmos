@@ -17,7 +17,8 @@
     /** Rebuilt by App when the text changes; null while the first build runs. */
     prepared: Prepared | null
     target: PublishTarget
-    onpublish: (licence: LicenceId, asNewArticle: boolean) => Promise<PublishResult>
+    /** `licence` is the picker's choice; null when the document sets it. */
+    onpublish: (licence: LicenceId | null, asNewArticle: boolean) => Promise<PublishResult>
     onjump: (line: number) => void
     onclose: () => void
   }
@@ -87,8 +88,8 @@
   }
 
   async function send(asNewArticle: boolean) {
-    const licence = details?.licence
-    if (blocked || !licence) return
+    if (blocked || !details?.licence) return
+    const licence = details.licenceFromDocument ? null : chosen
     phase = 'sending'
     error = null
     conflictDate = ''
@@ -145,7 +146,9 @@
   )
 </script>
 
-<Dialog {open} label="Publish" title="Publish" onclose={requestClose} class="publish-dialog">
+<!-- Not modal: the author fixes what the checks found in the editor beside
+     it, and the dialog rebuilds. -->
+<Dialog {open} modal={false} label="Publish" title="Publish" onclose={requestClose} class="publish-dialog">
   {#if phase === 'done' && result}
     <p class="publish-result">{result.version > 1 ? `Published version ${result.version}` : 'Published'}</p>
     <p class="publish-address">{result.url}</p>

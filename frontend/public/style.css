@@ -781,8 +781,15 @@ dialog::backdrop { background: var(--backdrop); }
 .account-details dd { margin: 0; }
 /* File → Publish…: Details as label and value pairs, then the checks. The
    body scrolls, so the buttons stay in reach with many warnings. */
-.publish-dialog { width: min(640px, 92vw); }
-.publish-dialog .dialog-body { max-height: 70vh; overflow-y: auto; }
+/* Opened with show(), so it is not in the top layer and has no backdrop:
+   it sits over the preview side, and the editor beside it stays in reach.
+   The body scrolls, so the buttons stay in reach with many warnings. */
+.publish-dialog[open] {
+  position: fixed; inset: 48px 16px 40px auto; margin: 0;
+  width: min(480px, 46vw); max-width: none; max-height: none;
+  display: flex; flex-direction: column; z-index: 10;
+}
+.publish-dialog .dialog-body { flex: 1; overflow-y: auto; }
 .publish-heading { margin: 16px 0 4px; font-size: 13px; font-weight: 600; }
 .publish-details { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
 .publish-details dt { color: var(--muted); }

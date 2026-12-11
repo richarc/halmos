@@ -150,6 +150,56 @@ describe('Dialog', () => {
     HTMLDialogElement.prototype.showModal = originalShowModal
   })
 
+  it('opens with show(), not showModal(), when it is not modal', () => {
+    const originalShow = HTMLDialogElement.prototype.show
+    const originalShowModal = HTMLDialogElement.prototype.showModal
+    const show = vi.fn(function (this: HTMLDialogElement) {
+      this.setAttribute('open', '')
+    })
+    const showModal = vi.fn(function (this: HTMLDialogElement) {
+      this.setAttribute('open', '')
+    })
+    HTMLDialogElement.prototype.show = show
+    HTMLDialogElement.prototype.showModal = showModal
+    try {
+      const target = document.createElement('div')
+      document.body.appendChild(target)
+      const onclose = vi.fn()
+      const cmp = mount(Dialog, {
+        target,
+        props: { open: true, modal: false, label: 'Test dialog', onclose, children: body },
+      })
+      flushSync()
+      expect(show).toHaveBeenCalledTimes(1)
+      expect(showModal).not.toHaveBeenCalled()
+      // Esc inside it still asks to close.
+      target.querySelector('dialog')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      expect(onclose).toHaveBeenCalledTimes(1)
+      unmount(cmp)
+      target.remove()
+    } finally {
+      HTMLDialogElement.prototype.show = originalShow
+      HTMLDialogElement.prototype.showModal = originalShowModal
+    }
+  })
+
+  it('stays modal by default', () => {
+    const originalShowModal = HTMLDialogElement.prototype.showModal
+    const showModal = vi.fn(function (this: HTMLDialogElement) {
+      this.setAttribute('open', '')
+    })
+    HTMLDialogElement.prototype.showModal = showModal
+    try {
+      const d = mountDialog(true)
+      expect(showModal).toHaveBeenCalledTimes(1)
+      d.el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      expect(d.onclose).not.toHaveBeenCalled()
+      d.cleanup()
+    } finally {
+      HTMLDialogElement.prototype.showModal = originalShowModal
+    }
+  })
+
   it('asks the parent to close on Esc rather than closing itself', () => {
     // The parent owns `open`, so the dialog reports the intent instead of
     // acting on it — otherwise the element and the prop drift apart.

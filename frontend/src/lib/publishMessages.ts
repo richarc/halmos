@@ -51,9 +51,9 @@ export function publishMessage(err: PortalError): { text: string; offer: Publish
     case 'signed_out':
       return { text: messageFor(err, 'docx').text, offer: 'connect' }
     case 'changed':
-      // The editor's own: the text changed under the dialog and the new
-      // build has something to fix.
-      return { text: 'The document changed and now has something to fix. Check the article again.', offer: null }
+      // The editor's own: the text changed after the dialog drew, so the new
+      // build is shown and nothing was sent.
+      return { text: 'The document changed. Check the article again.', offer: null }
   }
   if (SHARED.has(err.code)) return { text: messageFor(err, 'docx').text, offer: null }
   const word = err.reason || err.limit

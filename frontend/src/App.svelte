@@ -1212,11 +1212,17 @@
   })
   $effect(() => () => preparePublishSoon.cancel())
 
-  async function sendPublish(licence: LicenceId, asNewArticle: boolean): Promise<PublishResult> {
+  // `licence` is the picker's choice, null when the document sets one.
+  async function sendPublish(licence: LicenceId | null, asNewArticle: boolean): Promise<PublishResult> {
     preparePublishSoon.cancel()
-    // Never a stale build: the text may have changed since the last one.
+    // Only the build the author saw is sent. If the text changed since, the
+    // new build is shown instead, and Publish is pressed again.
     let p = publishPrepared
-    if (!p || p.source !== content || p.docPath !== (path ?? '')) p = await preparePublish()
+    const stale = !p || p.source !== content || p.docPath !== (path ?? '')
+    if (stale) {
+      await preparePublish()
+      p = null
+    }
     const t = publishTarget
     const req = p && publishRequest(p, licence, asNewArticle ? '' : t.articleID, asNewArticle ? 0 : t.version)
     if (!req) {

@@ -16,11 +16,14 @@
     /** Overrides the element's implicit `dialog` role; `alertdialog` for a
         destructive confirm, which screen readers announce differently. */
     role?: string
+    /** False opens it with show(): the page behind stays usable, as File →
+        Publish… needs while the author fixes what its checks found. */
+    modal?: boolean
     children: Snippet
     footer?: Snippet
   }
 
-  const { open, label, title, onclose, class: extra = '', role, children, footer }: Props = $props()
+  const { open, label, title, onclose, class: extra = '', role, modal = true, children, footer }: Props = $props()
 
   let el: HTMLDialogElement | undefined = $state()
 
@@ -44,8 +47,9 @@
     const d = el
     if (!d) return
     if (open) {
-      if (typeof d.showModal === 'function') {
-        if (!d.open) d.showModal()
+      const opener = modal ? d.showModal : d.show
+      if (typeof opener === 'function') {
+        if (!d.open) opener.call(d)
       } else {
         d.setAttribute('open', '')
       }
@@ -73,7 +77,7 @@
     // Only meaningful once the dialog is actually showing; also guards the
     // jsdom fallback path above, where showModal is absent and there is no
     // real focus containment to move into anyway.
-    if (typeof d.showModal !== 'function') return
+    if (typeof (modal ? d.showModal : d.show) !== 'function') return
     const primary = d.querySelector<HTMLButtonElement>('.modal-buttons .primary')
     primary?.focus()
   }
@@ -102,6 +106,14 @@
   // transitions, so `open` alone can't tell a self-initiated close from an
   // external one — every teardown-triggered close would otherwise echo back
   // through here as though the user had pressed Esc.
+  // A dialog opened with show() gets no `cancel` on Esc, so Esc pressed
+  // inside it is handled here.
+  function onKeydown(event: KeyboardEvent) {
+    if (modal || event.key !== 'Escape') return
+    event.preventDefault()
+    onclose()
+  }
+
   function onNativeClose() {
     if (selfClosing) {
       selfClosing = false
@@ -118,6 +130,7 @@
   role={role}
   oncancel={onCancel}
   onclose={onNativeClose}
+  onkeydown={onKeydown}
 >
   <div class="dialog-body">
     {#if title}<h2 class="dialog-title">{title}</h2>{/if}

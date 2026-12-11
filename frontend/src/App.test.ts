@@ -3932,6 +3932,26 @@ describe('publishing', () => {
     await vi.waitFor(() => expect(dialog(target, 'Publish')!.textContent).toContain('https://halmos.pub/@ann/tides'))
   })
 
+  it('shows a build the text changed under before sending it', async () => {
+    const { target } = await openPaper()
+    listeners['menu:publish']({ data: null })
+    await vi.waitFor(() => expect(buttonByText(dialog(target, 'Publish')!, 'Publish')?.disabled).toBe(false))
+    expect(dialog(target, 'Publish')!.textContent).toContain('Tides')
+    const view = EditorView.findFromDOM(target.querySelector('.cm-editor')!)!
+    const at = view.state.doc.toString().indexOf('Tides')
+    view.dispatch({ changes: { from: at, to: at + 5, insert: 'Currents' } })
+    buttonByText(dialog(target, 'Publish')!, 'Publish')!.click()
+    await vi.waitFor(() => expect(dialog(target, 'Publish')!.textContent).toContain('The document changed. Check the article again.'))
+    expect(dialog(target, 'Publish')!.textContent).toContain('Currents')
+    expect(PortalService.Publish).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(buttonByText(dialog(target, 'Publish')!, 'Publish')?.disabled).toBe(false))
+    buttonByText(dialog(target, 'Publish')!, 'Publish')!.click()
+    await vi.waitFor(() => expect(PortalService.Publish).toHaveBeenCalledTimes(1))
+    expect(PortalService.Publish.mock.calls[0][0]).toMatchObject({
+      metadata: { title: 'Currents', licence: 'CC-BY-4.0' },
+    })
+  })
+
   it('writes the id into the text as it is now', async () => {
     const { target } = await openPaper()
     let answer!: (r: Record<string, unknown>) => void

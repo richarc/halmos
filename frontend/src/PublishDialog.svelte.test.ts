@@ -45,7 +45,7 @@ let props: {
   open: boolean
   prepared: Prepared | null
   target: PublishTarget
-  onpublish: Mock<(licence: LicenceId, asNewArticle: boolean) => Promise<PublishResult>>
+  onpublish: Mock<(licence: LicenceId | null, asNewArticle: boolean) => Promise<PublishResult>>
   onjump: Mock<(line: number) => void>
   onclose: Mock<() => void>
 }
@@ -136,12 +136,28 @@ describe('PublishDialog', () => {
     expect(button('Publish Version 4')!.disabled).toBe(false)
   })
 
-  it('shows a licence the document sets as fixed, with no picker', () => {
+  it('shows a licence the document sets as fixed, with no picker, and sends no choice', async () => {
     const body = show({ prepared: prepared('---\ntitle: T\nauthor: A\nlicence: CC0-1.0\n---\n') })
     expect(body.querySelector('input[type="radio"]')).toBeNull()
     expect(body.textContent).toContain('CC0 1.0')
     expect(body.textContent).toContain('Set in the document')
     expect(button('Publish')!.disabled).toBe(false)
+    button('Publish')!.click()
+    await vi.waitFor(() => expect(props.onpublish).toHaveBeenCalledWith(null, false))
+  })
+
+  it('is not modal, so the editor stays usable', () => {
+    const show2 = vi.fn(function (this: HTMLDialogElement) {
+      this.setAttribute('open', '')
+    })
+    const original = HTMLDialogElement.prototype.show
+    HTMLDialogElement.prototype.show = show2
+    try {
+      show()
+      expect(show2).toHaveBeenCalled()
+    } finally {
+      HTMLDialogElement.prototype.show = original
+    }
   })
 
   it("opens a licence's own page in the browser", () => {
