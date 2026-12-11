@@ -787,6 +787,9 @@ dialog::backdrop { background: var(--backdrop); }
 .publish-dialog[open] {
   position: fixed; inset: 48px 16px 40px auto; margin: 0;
   width: min(480px, 46vw); max-width: none; max-height: none;
+  /* WebKit's dialog default is height: fit-content, which beats the top and
+     bottom insets and collapses the flex body to nothing. */
+  height: auto; overflow: hidden;
   display: flex; flex-direction: column; z-index: 10;
 }
 .publish-dialog .dialog-body { flex: 1; overflow-y: auto; }
