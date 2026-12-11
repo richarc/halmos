@@ -779,6 +779,24 @@ dialog::backdrop { background: var(--backdrop); }
 }
 .account-details dt { color: var(--muted); }
 .account-details dd { margin: 0; }
+/* File → Publish…: Details as label and value pairs, then the checks. The
+   body scrolls, so the buttons stay in reach with many warnings. */
+.publish-dialog { width: min(640px, 92vw); }
+.publish-dialog .dialog-body { max-height: 70vh; overflow-y: auto; }
+.publish-heading { margin: 16px 0 4px; font-size: 13px; font-weight: 600; }
+.publish-details { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
+.publish-details dt { color: var(--muted); }
+.publish-details dd { margin: 0; }
+.publish-details .dialog-hint, .publish-source { display: block; }
+.publish-abstract { white-space: pre-line; }
+.publish-muted { color: var(--muted); }
+.publish-licences { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
+.publish-licence { display: flex; align-items: baseline; gap: 8px; }
+.publish-error .unknown-key, .publish-message { color: var(--cite-error-fg); }
+.publish-warnings summary { cursor: pointer; margin-top: 8px; }
+.publish-note { margin-bottom: 8px; }
+.publish-result { font-size: 15px; font-weight: 600; }
+.publish-address { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 /* The alternative action (Don't Save, Discard Draft) stands apart on the
    left, as in other Mac apps; Cancel and the primary stay on the right. */
 .modal-buttons .dialog-alt { margin-right: auto; }

@@ -4,8 +4,14 @@
   import { DocumentService, DemoService, PortalService, CommandService, StyleService, SettingsService, UpdateService } from '../bindings/hermes'
   import type {
     Settings, Draft, UpdateResult, WelcomeInfo, AccountInfo, PortalError, ConvertRequest, ResolvedStyle, TutorialResult,
+    PublishResult, PublishTarget,
   } from '../bindings/hermes/models'
   import ConnectDialog, { type ConnectState } from './ConnectDialog.svelte'
+  import PublishDialog from './PublishDialog.svelte'
+  import { plainText, type LicenceId } from './lib/articleDetails'
+  import { prepareArticle, publishRequest, recordArticleId, type Prepared } from './lib/publishFlow'
+  import { publishMessage } from './lib/publishMessages'
+  import type { DuplicateLabel, MissingReference } from './lib/crossrefTargets'
   import AccountDialog from './AccountDialog.svelte'
   import CommandPalette from './CommandPalette.svelte'
   import {
@@ -16,7 +22,7 @@
   import { abstractReferencesForExport, labelForExport } from './lib/exportCrossrefs'
   import { authorsForExport } from './lib/exportMetadata'
   import { tocMarkerForExport } from './lib/exportToc'
-  import { toPng } from './lib/rasterise'
+  import { canvasToPng, toPng } from './lib/rasterise'
   import { messageFor, problemMessage } from './lib/portalMessages'
   import Editor from './Editor.svelte'
   import Preview from './Preview.svelte'
@@ -107,10 +113,11 @@
   let toastMsg = $state('')
   // A toast may carry one button, such as Show in Finder after an export.
   let toastAction = $state<{ label: string; run: () => void } | null>(null)
-  // Connecting to the Halmos portal and exporting through it. pendingExport
-  // is the export a connection was started for, resumed once it is approved.
+  // Connecting to the Halmos portal and exporting or publishing through it.
+  // pendingExport is what a connection was started for, resumed once it is
+  // approved.
   let connectState = $state<ConnectState | null>(null)
-  let pendingExport = $state<ExportFormat | null>(null)
+  let pendingExport = $state<ExportFormat | 'publish' | null>(null)
   let accountOpen = $state(false)
   let account = $state<AccountInfo | null>(null)
   let accountProblem = $state('')
@@ -176,6 +183,7 @@
     html = result.html
     outline = result.outline
     crossrefTargets = result.crossrefs.targets
+    lastCrossrefs = result.crossrefs
     // Missing references and labels used twice share the status-bar count
     // and the dialog, in line order, each shown as it is written.
     const { missing, duplicates } = result.crossrefs
@@ -191,6 +199,8 @@
   // The last render's cross-reference targets, read by the editor's list when
   // it opens. Not reactive: nothing redraws when they change.
   let crossrefTargets: CrossrefTarget[] = []
+  // The same render's misses and repeated labels, for Publish's checks.
+  let lastCrossrefs: { missing: MissingReference[]; duplicates: DuplicateLabel[] } = { missing: [], duplicates: [] }
 
   // References whose label no figure, table or equation has, and labels a
   // second target repeats, from the last render, so no extra parse is needed.
@@ -1054,7 +1064,7 @@
     // Cancelled while the code was asked for: Go has already dropped it.
     if (connectState?.kind !== 'starting') return
     if (info.error) {
-      connectState = { kind: 'failed', message: messageFor(info.error, pendingExport ?? 'docx').text }
+      connectState = { kind: 'failed', message: messageFor(info.error, 'docx').text }
       return
     }
     connectState = { kind: 'waiting', code: info.userCode, url: info.verificationURL }
@@ -1074,7 +1084,8 @@
       if (resume) {
         connectState = null
         toast(`Connected as ${ev.email || 'your Halmos account'} · a confirmation email was sent`)
-        void runExport(resume)
+        if (resume === 'publish') void startPublish()
+        else void runExport(resume)
       } else {
         connectState = { kind: 'connected', email: ev.email ?? '' }
       }
@@ -1104,6 +1115,177 @@
     await PortalService.SignOut()
     account = { ...(account as AccountInfo), signedIn: false, email: '', seatSource: '', seatStatus: '', error: null }
     accountProblem = ''
+  }
+
+  // File → Publish… and Unpublish…. The article is built from the preview
+  // and checked in the Publish dialog (lib/publishFlow.ts); Go sends it. A
+  // new article's id is written into the document, which is then saved: the
+  // id is the only link to the article.
+  let publishOpen = $state(false)
+  let publishTarget = $state<PublishTarget>({ kind: 'new', articleID: '', version: 0, licence: '', url: '', originalPath: '' })
+  let publishPrepared = $state.raw<Prepared | null>(null)
+  let publishGeneration = 0
+  let unpublishAsk = $state<{ id: string; title: string } | null>(null)
+
+  const publishBlocked = () => showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen
+
+  async function openPublish() {
+    if (publishBlocked()) return
+    // Images and the bibliography resolve against the document's folder,
+    // and the id is written into the file.
+    if (!path) {
+      toast('Save the document before publishing.', { label: 'Save As…', run: () => void saveAs() })
+      return
+    }
+    const acct = await PortalService.Account()
+    if (!acct.signedIn) {
+      if (acct.error) {
+        toast(publishMessage(acct.error).text)
+        return
+      }
+      pendingExport = 'publish'
+      connectState = { kind: 'ask' }
+      return
+    }
+    await startPublish()
+  }
+
+  async function startPublish() {
+    if (publishBlocked() || !path) return
+    const docPath = path
+    const t = await PortalService.PublishTarget(docPath, fm['halmos-article'] ?? '')
+    if (path !== docPath || publishBlocked()) return
+    if (t.error || !t.kind) {
+      const m = publishMessage(t.error ?? { status: 0, code: 'server_error' })
+      if (m.offer === 'connect') {
+        pendingExport = 'publish'
+        connectState = { kind: 'ask' }
+      } else {
+        toast(m.text)
+      }
+      return
+    }
+    publishTarget = t
+    publishPrepared = null
+    publishOpen = true
+    void preparePublish()
+  }
+
+  // Builds from the text as it is now, rendered into the preview first so
+  // the two agree. A build that a newer one overtook is dropped.
+  async function preparePublish(): Promise<Prepared | null> {
+    const generation = ++publishGeneration
+    const docPath = path ?? ''
+    const source = content
+    updatePreview.cancel()
+    renderInto(source)
+    flushSync()
+    const root = await preview.exportRoot()
+    let bibText = ''
+    let bibliographyMissing = false
+    if (fmBibliography && docPath) {
+      try {
+        bibText = await DocumentService.ReadBibliography(fmBibliography, docPath)
+      } catch {
+        bibliographyMissing = true
+      }
+    }
+    const p = await prepareArticle({
+      root,
+      markdown: source,
+      docPath,
+      bibText,
+      bibliographyMissing,
+      unknown,
+      crossrefs: lastCrossrefs,
+      deps: { readImage: (src) => PortalService.ReadExportImage(docPath, src), toPng, canvasToPng },
+    })
+    if (generation !== publishGeneration || !publishOpen) return null
+    publishPrepared = p
+    return p
+  }
+
+  const preparePublishSoon = debounce(() => void preparePublish(), 500)
+  $effect(() => {
+    void content
+    if (untrack(() => publishOpen)) preparePublishSoon()
+  })
+  $effect(() => () => preparePublishSoon.cancel())
+
+  async function sendPublish(licence: LicenceId, asNewArticle: boolean): Promise<PublishResult> {
+    preparePublishSoon.cancel()
+    // Never a stale build: the text may have changed since the last one.
+    let p = publishPrepared
+    if (!p || p.source !== content || p.docPath !== (path ?? '')) p = await preparePublish()
+    const t = publishTarget
+    const req = p && publishRequest(p, licence, asNewArticle ? '' : t.articleID, asNewArticle ? 0 : t.version)
+    if (!req) {
+      return {
+        id: '', url: '', versionURL: '', status: '', publishedAt: '', updatedAt: '', version: 0, removed: 0,
+        error: { status: 0, code: 'changed' },
+      }
+    }
+    const r = await PortalService.Publish(req)
+    if (r.error) {
+      // The portal holds a newer version: the next try builds on it.
+      if (r.error.code === 'version_conflict' && r.error.version) publishTarget = { ...publishTarget, version: r.error.version }
+      if (publishMessage(r.error).offer === 'connect') {
+        publishOpen = false
+        pendingExport = 'publish'
+        connectState = { kind: 'ask' }
+      }
+      return r
+    }
+    if (path !== req.docPath) {
+      toast(`Published, but the document was closed, so it does not carry the article's id (${r.id}).`)
+      return r
+    }
+    // Into the text as it is now, as one undoable change, then saved.
+    const kept = await recordArticleId(r.id, {
+      text: () => content,
+      replace: (text) => editor.reloadContent(text, true),
+      save,
+    })
+    if (kept === 'unsaved') toast('Published. Save the document to keep its link to the article.')
+    return r
+  }
+
+  function closePublish() {
+    preparePublishSoon.cancel()
+    publishGeneration++
+    publishOpen = false
+    publishPrepared = null
+  }
+
+  function requestUnpublish() {
+    if (publishBlocked()) return
+    const id = fm['halmos-article']
+    if (!id) {
+      toast('This document is not published.')
+      return
+    }
+    const title = fm.title ? plainText(fm.title) : ''
+    unpublishAsk = { id, title: title || (filename ?? 'Untitled') }
+  }
+
+  // The id stays in the frontmatter: publishing again is a new version at
+  // the same address.
+  async function confirmUnpublish() {
+    const ask = unpublishAsk
+    unpublishAsk = null
+    if (!ask) return
+    const st = await PortalService.Unpublish(ask.id)
+    if (st.error) {
+      const m = publishMessage(st.error)
+      if (m.offer === 'connect') {
+        pendingExport = null
+        connectState = { kind: 'ask' }
+      } else {
+        toast(m.text)
+      }
+      return
+    }
+    toast(`Unpublished '${ask.title}'.`)
   }
 
   // Format → Citation Style. Writes `csl:` through the editor so it is one
@@ -1810,6 +1992,8 @@
       askUpdates ||
       updateNotice !== null ||
       connectState !== null ||
+      publishOpen ||
+      unpublishAsk !== null ||
       accountOpen ||
       portalAlert !== null,
   )
@@ -1925,6 +2109,8 @@
         'menu:export-pandoc': (ev) => {
           if (ev.data === 'docx' || ev.data === 'latex') void exportPandoc(ev.data)
         },
+        'menu:publish': () => void openPublish(),
+        'menu:unpublish': () => requestUnpublish(),
         'menu:account': () => void openAccount(),
         'portal:pairing': (ev) => onPairing(ev.data),
         'menu:insert-chart': () => openChartBuilder(),
@@ -2315,6 +2501,31 @@
     oncancel={cancelConnect}
     ondone={() => (connectState = null)}
   />
+
+  <PublishDialog
+    open={publishOpen}
+    prepared={publishPrepared}
+    target={publishTarget}
+    onpublish={sendPublish}
+    onjump={jumpToLine}
+    onclose={closePublish}
+  />
+
+  <Dialog
+    open={unpublishAsk !== null}
+    label="Unpublish"
+    title="Unpublish"
+    role="alertdialog"
+    onclose={() => (unpublishAsk = null)}
+  >
+    {#if unpublishAsk}
+      <p>Unpublish '{unpublishAsk.title}'? Its address will say 'Removed by its author'. Publishing again later restores it at the same address.</p>
+    {/if}
+    {#snippet footer()}
+      <button onclick={() => (unpublishAsk = null)}>Cancel</button>
+      <button class="primary" onclick={() => void confirmUnpublish()}>Unpublish</button>
+    {/snippet}
+  </Dialog>
 
   <AccountDialog
     open={accountOpen}

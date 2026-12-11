@@ -1,0 +1,321 @@
+<script lang="ts">
+  // File → Publish…: what the article page will say (Details), what would
+  // look wrong or be refused (Checks), and the portal's answer. App builds
+  // `prepared` and sends; this dialog never changes the document.
+  import { untrack } from 'svelte'
+  import { Browser } from '@wailsio/runtime'
+  import { PortalService } from '../bindings/hermes'
+  import type { PortalError, PublishResult, PublishTarget } from '../bindings/hermes/models'
+  import Dialog from './Dialog.svelte'
+  import { LICENCES, type LicenceId } from './lib/articleDetails'
+  import type { Check } from './lib/articleChecks'
+  import { blockingProblems, withChosenLicence, type Prepared } from './lib/publishFlow'
+  import { publishMessage } from './lib/publishMessages'
+
+  interface Props {
+    open: boolean
+    /** Rebuilt by App when the text changes; null while the first build runs. */
+    prepared: Prepared | null
+    target: PublishTarget
+    onpublish: (licence: LicenceId, asNewArticle: boolean) => Promise<PublishResult>
+    onjump: (line: number) => void
+    onclose: () => void
+  }
+
+  const { open, prepared, target, onpublish, onjump, onclose }: Props = $props()
+
+  let chosen = $state<LicenceId | null>(null)
+  let phase = $state<'details' | 'sending' | 'done'>('details')
+  let error = $state<PortalError | null>(null)
+  let result = $state<PublishResult | null>(null)
+  let conflictDate = $state('')
+  let noticeURL = $state('')
+  let copied = $state(false)
+
+  // Each opening starts fresh, with the licence the last version used
+  // selected; a first publish selects nothing.
+  let wasOpen = false
+  $effect(() => {
+    const o = open
+    untrack(() => {
+      if (o && !wasOpen) {
+        const known = LICENCES.find((l) => l.id === target.licence)
+        chosen = known ? known.id : null
+        phase = 'details'
+        error = null
+        result = null
+        conflictDate = ''
+        noticeURL = ''
+        copied = false
+      }
+      wasOpen = o
+    })
+  })
+
+  const details = $derived(prepared ? withChosenLicence(prepared.details, chosen) : null)
+  const blocked = $derived(prepared === null || blockingProblems(prepared, chosen) > 0)
+  const message = $derived(error ? publishMessage(error) : null)
+  // The picker says itself that a licence is needed.
+  const detailErrors = $derived(
+    details?.errors.filter((e) => details.licenceFromDocument || e.field !== 'licence') ?? [],
+  )
+  const errorChecks = $derived(prepared?.checks.filter((c) => c.level === 'error') ?? [])
+  const warningGroups = $derived.by(() => {
+    const groups = new Map<string, Check[]>()
+    for (const c of prepared?.checks ?? []) {
+      if (c.level !== 'warning') continue
+      groups.set(c.kind, [...(groups.get(c.kind) ?? []), c])
+    }
+    return [...groups.entries()]
+  })
+  const licenceInfo = $derived(LICENCES.find((l) => l.id === details?.licence))
+  const firstPublish = $derived(target.kind === 'new' || target.kind === 'unknown')
+
+  const GROUP_NAMES: Record<string, string> = {
+    citation: 'Citations that do not resolve',
+    bibliography: 'Bibliography',
+    missing_image: 'Missing images',
+    remote_image: 'Remote images',
+    diagram: 'Charts and diagrams that do not draw',
+    maths: 'Maths that does not typeset',
+    crossref: 'Cross-references with no target',
+    duplicate_label: 'Labels used twice',
+  }
+
+  function requestClose() {
+    if (phase !== 'sending') onclose()
+  }
+
+  async function send(asNewArticle: boolean) {
+    const licence = details?.licence
+    if (blocked || !licence) return
+    phase = 'sending'
+    error = null
+    conflictDate = ''
+    noticeURL = ''
+    let r: PublishResult
+    try {
+      r = await onpublish(licence, asNewArticle)
+    } catch {
+      r = { id: '', url: '', versionURL: '', status: '', publishedAt: '', updatedAt: '', version: 0, removed: 0, error: { status: 0, code: 'network' } }
+    }
+    if (r.error) {
+      phase = 'details'
+      error = r.error
+      void readArticle(r.error, ++answer)
+      return
+    }
+    result = r
+    phase = 'done'
+  }
+
+  // A conflict names when the other version was published; a takedown links
+  // its notice. Both come from the article's state.
+  // Counts answers, so a late read is dropped once another answer came.
+  let answer = 0
+  async function readArticle(err: PortalError, n: number) {
+    if (err.code !== 'version_conflict' && err.code !== 'taken_down') return
+    const st = await PortalService.Article(target.articleID).catch(() => null)
+    if (!st || st.error || n !== answer || phase !== 'details') return
+    if (err.code === 'taken_down') {
+      noticeURL = st.takedown?.noticeURL ?? ''
+      return
+    }
+    const v = st.versions?.find((x) => x.version === (err.version ?? st.version))
+    if (v?.publishedAt) {
+      const d = new Date(v.publishedAt)
+      if (!Number.isNaN(d.getTime())) conflictDate = d.toLocaleDateString(undefined, { dateStyle: 'long' })
+    }
+  }
+
+  function offerPortal() {
+    if (error?.actionURL) void PortalService.OpenPortalURL(error.actionURL)
+  }
+
+  async function copyLink() {
+    if (!result) return
+    await navigator.clipboard?.writeText(result.url)
+    copied = true
+  }
+
+  const conflictText = $derived(
+    error?.code === 'version_conflict'
+      ? `Version ${error.version ?? target.version} was published from another Mac${conflictDate ? ` on ${conflictDate}` : ''}.`
+      : '',
+  )
+</script>
+
+<Dialog {open} label="Publish" title="Publish" onclose={requestClose} class="publish-dialog">
+  {#if phase === 'done' && result}
+    <p class="publish-result">{result.version > 1 ? `Published version ${result.version}` : 'Published'}</p>
+    <p class="publish-address">{result.url}</p>
+    {#if result.removed > 0}
+      <p>
+        Halmos Pub left out {result.removed} part{result.removed === 1 ? '' : 's'} of the document that its pages do not
+        allow, so the page differs from the preview.
+      </p>
+    {/if}
+  {:else}
+    {#if target.kind === 'copy'}
+      <p class="publish-note">
+        This document is a copy of {target.originalPath}, which is published. Publish it as a new version of that article,
+        or as a new article?
+      </p>
+    {:else if target.kind === 'unknown'}
+      <p class="publish-note">
+        This document's article is not on this account. Most likely the Mac is connected to a different account, or the
+        document came from someone else.
+      </p>
+    {/if}
+
+    {#if prepared === null || details === null}
+      <p class="dialog-hint">Preparing the article…</p>
+    {:else}
+      <h3 class="publish-heading">Details</h3>
+      <dl class="publish-details">
+        <dt>Title</dt>
+        <dd>
+          {details.title ?? '—'}
+          {#if details.hasDate}<span class="dialog-hint">The page shows the publish date, not the document's date.</span>{/if}
+          {@render source('title', details.lines.title)}
+        </dd>
+        <dt>Authors</dt>
+        <dd>
+          {#each details.authors as a, i (i)}
+            <div>
+              {a.name}{#if a.orcid}<span class="publish-orcid"> · ORCID {a.orcid}</span>{/if}
+              {#if a.affiliation}<span class="publish-muted"> · {a.affiliation} (Not shown on Halmos Pub yet)</span>{/if}
+            </div>
+          {:else}
+            —
+          {/each}
+          {@render source('author', details.lines.author)}
+        </dd>
+        {#if details.abstract}
+          <dt>Abstract</dt>
+          <dd class="publish-abstract">{details.abstract}{@render source('abstract', details.lines.abstract)}</dd>
+        {/if}
+        <dt>Licence</dt>
+        <dd>
+          {#if details.licenceFromDocument}
+            {licenceInfo?.name ?? '—'}
+            <span class="dialog-hint">Set in the document</span>
+            {@render source('licence', details.lines.licence)}
+          {:else}
+            {#if chosen === null}<span class="dialog-hint">Choose a licence.</span>{/if}
+            <div class="publish-licences" role="radiogroup" aria-label="Licence">
+              {#each LICENCES as l (l.id)}
+                <label class="publish-licence">
+                  <input type="radio" name="publish-licence" value={l.id} checked={chosen === l.id} onchange={() => (chosen = l.id)} />
+                  <span><strong>{l.name}</strong>: {l.summary}</span>
+                  {#if l.url}
+                    <button
+                      class="link-button"
+                      aria-label={`${l.name} licence page`}
+                      onclick={() => void Browser.OpenURL(l.url!)}>Licence</button
+                    >
+                  {/if}
+                </label>
+              {/each}
+            </div>
+          {/if}
+        </dd>
+        <dt>Language</dt>
+        <dd>{details.lang}{@render source('lang', details.lines.lang)}</dd>
+      </dl>
+
+      {#if firstPublish}
+        <p class="dialog-hint">
+          After publishing, Halmos adds a halmos-article line to the frontmatter and saves the document, so publishing
+          again adds a version to the same article. Keep that line.
+        </p>
+      {/if}
+
+      <h3 class="publish-heading">Checks</h3>
+      {#if detailErrors.length > 0 || errorChecks.length > 0}
+        <ul class="unknown-list publish-checks">
+          {#each detailErrors as e, i (i)}
+            <li class="publish-error">{@render entry(e.message, e.line)}</li>
+          {/each}
+          {#each errorChecks as c, i (i)}
+            <li class="publish-error">{@render entry(c.label, c.line)}</li>
+          {/each}
+        </ul>
+      {/if}
+      {#if warningGroups.length === 0}
+        <p class="dialog-hint">Nothing to fix</p>
+      {:else}
+        {#each warningGroups as [kind, items] (kind)}
+          <details class="publish-warnings">
+            <summary>{GROUP_NAMES[kind] ?? kind} ({items.length})</summary>
+            <ul class="unknown-list">
+              {#each items as c, i (i)}
+                <li>{@render entry(c.label, c.line)}</li>
+              {/each}
+            </ul>
+          </details>
+        {/each}
+      {/if}
+    {/if}
+
+    {#if message}
+      <p class="publish-message" role="alert">{conflictText || message.text}</p>
+    {/if}
+  {/if}
+
+  {#snippet footer()}
+    {#if phase === 'sending'}
+      <button class="primary" disabled>Publishing…</button>
+    {:else if phase === 'done'}
+      <button class="dialog-alt" onclick={() => void copyLink()}>{copied ? 'Copied' : 'Copy Link'}</button>
+      <button onclick={() => result && void Browser.OpenURL(result.url)}>Open in Browser</button>
+      <button class="primary" onclick={onclose}>Close</button>
+    {:else if message?.offer === 'conflict'}
+      <button onclick={onclose}>Cancel</button>
+      <button class="primary" disabled={blocked} onclick={() => void send(false)}>Publish as Version {target.version + 1}</button>
+    {:else if message?.offer === 'new_article'}
+      <button onclick={onclose}>Cancel</button>
+      <button class="primary" disabled={blocked} onclick={() => void send(true)}>Publish as a New Article</button>
+    {:else}
+      {#if message?.offer === 'handle'}
+        <button class="dialog-alt" onclick={offerPortal}>Choose a Handle</button>
+      {:else if message?.offer === 'terms'}
+        <button class="dialog-alt" onclick={offerPortal}>Read the Terms</button>
+      {:else if message?.offer === 'suspended'}
+        <button class="dialog-alt" onclick={offerPortal}>Learn More</button>
+      {:else if message?.offer === 'notice' && noticeURL}
+        <button class="dialog-alt" onclick={() => void PortalService.OpenPortalURL(noticeURL)}>View the Notice</button>
+      {/if}
+      <button onclick={onclose}>Cancel</button>
+      {#if target.kind === 'copy'}
+        <button disabled={blocked} onclick={() => void send(true)}>Publish as a New Article</button>
+        <button class="primary" disabled={blocked} onclick={() => void send(false)}
+          >Publish as a New Version of '{prepared?.details.title ?? 'the article'}'</button
+        >
+      {:else if target.kind === 'unknown'}
+        <button class="primary" disabled={blocked} onclick={() => void send(true)}>Publish as a New Article</button>
+      {:else if target.kind === 'version'}
+        <button class="primary" disabled={blocked} onclick={() => void send(false)}>Publish Version {target.version + 1}</button>
+      {:else}
+        <button class="primary" disabled={blocked} onclick={() => void send(false)}>Publish</button>
+      {/if}
+    {/if}
+  {/snippet}
+</Dialog>
+
+{#snippet source(key: string, line: number | undefined)}
+  {#if line !== undefined}
+    <button class="link-button publish-source" onclick={() => onjump(line)}>{key}: · line {line}</button>
+  {/if}
+{/snippet}
+
+{#snippet entry(label: string, line: number | undefined)}
+  {#if line !== undefined}
+    <button class="unknown-entry" onclick={() => onjump(line)}>
+      <span class="unknown-key">{label}</span>
+      <span class="unknown-line">Line {line}</span>
+    </button>
+  {:else}
+    <span class="unknown-key">{label}</span>
+  {/if}
+{/snippet}

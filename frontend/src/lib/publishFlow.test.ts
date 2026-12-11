@@ -1,0 +1,135 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest'
+import { parseFrontmatter } from './frontmatter'
+import { readArticleDetails } from './articleDetails'
+import { blockingProblems, prepareArticle, publishRequest, recordArticleId, withChosenLicence, type Prepared } from './publishFlow'
+
+const DOC = '---\ntitle: Tides\nauthor: Ann Lee\n---\n# Tides\n\nAs [@moon] shows.\n'
+
+function prepared(markdown = DOC, over: Partial<Prepared> = {}): Prepared {
+  return {
+    details: readArticleDetails(parseFrontmatter(markdown), null),
+    checks: [],
+    built: { html: '<p>x</p>', images: { 'images/1.png': 'AAAA' }, imageResults: [], references: [] },
+    docPath: '/docs/tides.md',
+    source: markdown,
+    ...over,
+  }
+}
+
+describe('withChosenLicence', () => {
+  it('fills the licence the author picked and drops the "Choose a licence" error', () => {
+    const d = withChosenLicence(prepared().details, 'CC-BY-4.0')
+    expect(d.licence).toBe('CC-BY-4.0')
+    expect(d.errors).toEqual([])
+  })
+
+  it('leaves a licence the document sets alone', () => {
+    const p = prepared('---\ntitle: T\nauthor: A\nlicence: CC0-1.0\n---\n')
+    expect(withChosenLicence(p.details, 'CC-BY-4.0').licence).toBe('CC0-1.0')
+  })
+})
+
+describe('blockingProblems', () => {
+  it('counts detail errors and error checks, not warnings', () => {
+    const p = prepared(DOC, {
+      checks: [
+        { kind: 'citation', level: 'warning', label: 'w' },
+        { kind: 'size', level: 'error', label: 'e' },
+      ],
+    })
+    expect(blockingProblems(p, null)).toBe(2) // no licence, one size error
+    expect(blockingProblems(p, 'CC-BY-4.0')).toBe(1)
+    expect(blockingProblems({ ...p, checks: [p.checks[0]] }, 'CC-BY-4.0')).toBe(0)
+  })
+})
+
+describe('publishRequest', () => {
+  it('is the contract body with the cited references', () => {
+    const refs = [{ id: 'moon', type: 'book', title: 'Moon' }]
+    const p = prepared(DOC, { built: { html: '<p>x</p>', images: { 'images/1.png': 'AAAA' }, imageResults: [], references: refs } })
+    expect(publishRequest(p, 'CC-BY-4.0', 'art_1', 3)).toEqual({
+      docPath: '/docs/tides.md',
+      articleID: 'art_1',
+      version: 3,
+      html: '<p>x</p>',
+      images: { 'images/1.png': 'AAAA' },
+      metadata: { title: 'Tides', authors: [{ name: 'Ann Lee' }], licence: 'CC-BY-4.0', lang: 'en', references: refs },
+    })
+  })
+
+  it('is null while anything blocks', () => {
+    expect(publishRequest(prepared(), null, '', 0)).toBeNull()
+    const p = prepared(DOC, { checks: [{ kind: 'unsaved', level: 'error', label: 'Save' }] })
+    expect(publishRequest(p, 'CC-BY-4.0', '', 0)).toBeNull()
+  })
+})
+
+describe('prepareArticle', () => {
+  it('builds, cites, measures and checks the document', async () => {
+    const root = document.createElement('div')
+    root.innerHTML = '<p data-source-line="7">As <span class="cite-error">moon</span> shows.</p><img src="https://x/y.png">'
+    const p = await prepareArticle({
+      root,
+      markdown: DOC,
+      docPath: '/docs/tides.md',
+      bibText: '@book{moon, title={Moon}, author={Ray, Sam}, year={2001}}',
+      bibliographyMissing: false,
+      unknown: [],
+      crossrefs: { missing: [{ key: 'fig:gone', line: 9 }], duplicates: [] },
+      deps: {
+        readImage: vi.fn(),
+        toPng: vi.fn(),
+        canvasToPng: vi.fn(),
+      },
+    })
+    expect(p.docPath).toBe('/docs/tides.md')
+    expect(p.source).toBe(DOC)
+    expect(p.details.title).toBe('Tides')
+    expect(p.built.references.map((r) => r.id)).toEqual(['moon'])
+    expect(p.checks.map((c) => c.kind)).toEqual(['remote_image', 'crossref'])
+  })
+
+  it('reports an unsaved document as an error', async () => {
+    const p = await prepareArticle({
+      root: document.createElement('div'),
+      markdown: DOC,
+      docPath: '',
+      bibText: '',
+      bibliographyMissing: false,
+      unknown: [],
+      crossrefs: { missing: [], duplicates: [] },
+      deps: { readImage: vi.fn(), toPng: vi.fn(), canvasToPng: vi.fn() },
+    })
+    expect(p.checks).toContainEqual({ kind: 'unsaved', level: 'error', label: 'Save the document before publishing' })
+  })
+})
+
+describe('recordArticleId', () => {
+  it('writes the id into the text as it is at that moment, then saves', async () => {
+    let text = DOC
+    const replace = vi.fn((t: string) => (text = t))
+    const save = vi.fn(async () => true)
+    const doc = { text: () => text, replace, save }
+    text = DOC + '\nTyped during the send.\n'
+    expect(await recordArticleId('art_9', doc)).toBe('saved')
+    expect(text).toContain('halmos-article: art_9')
+    expect(text).toContain('Typed during the send.')
+    expect(save).toHaveBeenCalledTimes(1)
+  })
+
+  it('changes nothing when the document already carries the id', async () => {
+    const text = '---\ntitle: T\nhalmos-article: art_9\n---\n'
+    const doc = { text: () => text, replace: vi.fn(), save: vi.fn(async () => true) }
+    expect(await recordArticleId('art_9', doc)).toBe('unchanged')
+    expect(doc.replace).not.toHaveBeenCalled()
+    expect(doc.save).not.toHaveBeenCalled()
+  })
+
+  it('says so when the save fails, keeping the id in the text', async () => {
+    let text = DOC
+    const doc = { text: () => text, replace: (t: string) => (text = t), save: vi.fn(async () => false) }
+    expect(await recordArticleId('art_9', doc)).toBe('unsaved')
+    expect(text).toContain('halmos-article: art_9')
+  })
+})

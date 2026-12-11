@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, unmount, flushSync } from 'svelte'
 import { EditorView } from '@codemirror/view'
+import { undo } from '@codemirror/commands'
 import { completionStatus, acceptCompletion, closeCompletion, startCompletion } from '@codemirror/autocomplete'
 
 const { DocumentService, SettingsService, UpdateService, listeners, recents, settings, DEFAULT_SETTINGS } = vi.hoisted(() => {
@@ -140,6 +141,14 @@ const { PortalService, SIGNED_IN } = vi.hoisted(() => {
       ReadExportImage: vi.fn(async (_docPath: string, _src: string) => ({ base64: 'iVBORw==', mime: 'image/png', error: '' })),
       Export: vi.fn(async (_path: string, _req: Record<string, unknown>) => null as Record<string, unknown> | null),
       RevealExport: vi.fn(async (_path: string) => {}),
+      PublishTarget: vi.fn(async (_docPath: string, articleID: string) =>
+        ({ kind: articleID ? 'version' : 'new', articleID, version: articleID ? 1 : 0, licence: '', url: '', originalPath: '' }) as Record<string, unknown>),
+      Publish: vi.fn(async (_req: Record<string, unknown>) => ({
+        id: 'art_new', url: 'https://halmos.pub/@ann/tides', versionURL: 'https://halmos.pub/@ann/tides/v1',
+        status: 'published', publishedAt: 't', updatedAt: 't', version: 1, removed: 0,
+      }) as Record<string, unknown>),
+      Unpublish: vi.fn(async (id: string) => ({ id, url: '', status: 'unpublished', version: 1, versions: [], takedown: null }) as Record<string, unknown>),
+      Article: vi.fn(async (id: string) => ({ id, url: '', status: 'published', version: 1, versions: [], takedown: null }) as Record<string, unknown>),
     },
   }
 })
@@ -202,6 +211,12 @@ const rasterise = vi.hoisted(() => ({
   canvasToPng: vi.fn(() => 'CANVASPNG'),
 }))
 vi.mock('./lib/rasterise', () => rasterise)
+// The article is built from a clone of the preview, which needs the HTML
+// export's cleaning pass that is mocked above; the build is tested on its own.
+vi.mock('./lib/publishBuild', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./lib/publishBuild')>()),
+  buildArticle: vi.fn(async () => ({ html: '<p>Results</p>', images: {}, imageResults: [] })),
+}))
 // Counted, not replaced: the bibliography tests check when a formatter is built.
 const citationsSpy = vi.hoisted(() => ({ created: 0 }))
 vi.mock('./lib/citations', async (importOriginal) => {
@@ -3855,6 +3870,155 @@ describe('Word and LaTeX export', () => {
     buttonByText(d, 'Sign Out')!.click()
     await vi.waitFor(() => expect(PortalService.SignOut).toHaveBeenCalled())
     await vi.waitFor(() => expect(dialog(target, 'Halmos account')?.textContent).toContain('Not connected'))
+  })
+})
+
+describe('publishing', () => {
+  const DOC = '---\ntitle: Tides\nauthor: Ann Lee\nlicence: CC-BY-4.0\n---\n# Results\n'
+  async function openPaper(content = DOC) {
+    recents.current = ['/tmp/paper.md']
+    DocumentService.OpenPath.mockResolvedValueOnce({ path: '/tmp/paper.md', content })
+    const m = mountApp()
+    await vi.waitFor(() => expect(m.target.querySelector('.welcome')).not.toBeNull())
+    listeners['menu:open-recent']({ data: '/tmp/paper.md' })
+    await vi.waitFor(() => expect(m.target.textContent).toContain('Results'))
+    return m
+  }
+  const dialog = (root: HTMLElement, label: string) =>
+    root.querySelector<HTMLElement>(`dialog[aria-label="${label}"][open]`)
+  const editorText = (root: HTMLElement) => EditorView.findFromDOM(root.querySelector('.cm-editor')!)!.state.doc.toString()
+
+  async function publishNow(target: HTMLElement) {
+    listeners['menu:publish']({ data: null })
+    await vi.waitFor(() => expect(buttonByText(dialog(target, 'Publish')!, 'Publish')?.disabled).toBe(false))
+    buttonByText(dialog(target, 'Publish')!, 'Publish')!.click()
+  }
+
+  it('asks to connect first, then carries on publishing', async () => {
+    PortalService.Account.mockResolvedValueOnce({ ...SIGNED_IN, signedIn: false, email: '' })
+    const { target } = await openPaper()
+    listeners['menu:publish']({ data: null })
+    await vi.waitFor(() => expect(dialog(target, 'Connect to Halmos')).not.toBeNull())
+    expect(PortalService.PublishTarget).not.toHaveBeenCalled()
+    buttonByText(dialog(target, 'Connect to Halmos')!, 'Connect')!.click()
+    await vi.waitFor(() => expect(dialog(target, 'Connect to Halmos')!.textContent).toContain('BDFG-HJKL'))
+    listeners['portal:pairing']({ data: { state: 'approved', email: 'c@x.com' } })
+    await vi.waitFor(() => expect(PortalService.PublishTarget).toHaveBeenCalledWith('/tmp/paper.md', ''))
+    await vi.waitFor(() => expect(dialog(target, 'Publish')).not.toBeNull())
+  })
+
+  it('says to save a document that has never been saved', async () => {
+    const { target } = mountApp()
+    listeners['menu:publish']({ data: null })
+    await vi.waitFor(() =>
+      expect(target.querySelector('.toast')?.textContent).toContain('Save the document before publishing.'),
+    )
+    expect(PortalService.Account).not.toHaveBeenCalled()
+    expect(PortalService.PublishTarget).not.toHaveBeenCalled()
+  })
+
+  it('sends the preview with the details and cited references', async () => {
+    const { target } = await openPaper()
+    await publishNow(target)
+    await vi.waitFor(() => expect(PortalService.Publish).toHaveBeenCalled())
+    expect(PortalService.Publish.mock.calls[0][0]).toEqual({
+      docPath: '/tmp/paper.md',
+      articleID: '',
+      version: 0,
+      html: '<p>Results</p>',
+      images: {},
+      metadata: { title: 'Tides', authors: [{ name: 'Ann Lee' }], licence: 'CC-BY-4.0', lang: 'en', references: [] },
+    })
+    await vi.waitFor(() => expect(dialog(target, 'Publish')!.textContent).toContain('https://halmos.pub/@ann/tides'))
+  })
+
+  it('writes the id into the text as it is now', async () => {
+    const { target } = await openPaper()
+    let answer!: (r: Record<string, unknown>) => void
+    PortalService.Publish.mockReturnValueOnce(new Promise((r) => (answer = r)))
+    await publishNow(target)
+    await vi.waitFor(() => expect(PortalService.Publish).toHaveBeenCalled())
+    const view = EditorView.findFromDOM(target.querySelector('.cm-editor')!)!
+    view.dispatch({ changes: { from: view.state.doc.length, insert: '\nTyped while sending.\n' } })
+    answer({
+      id: 'art_new', url: 'https://halmos.pub/@ann/tides', versionURL: '', status: 'published',
+      publishedAt: 't', updatedAt: 't', version: 1, removed: 0,
+    })
+    await vi.waitFor(() => expect(DocumentService.Save).toHaveBeenCalled())
+    const [savedPath, saved] = DocumentService.Save.mock.calls[0] as unknown as [string, string]
+    expect(savedPath).toBe('/tmp/paper.md')
+    expect(saved).toContain('halmos-article: art_new')
+    expect(saved).toContain('Typed while sending.')
+    expect(editorText(target)).toBe(saved)
+    // One undoable change: undo takes the id back out and keeps the typing.
+    undo(view)
+    expect(editorText(target)).not.toContain('halmos-article')
+    expect(editorText(target)).toContain('Typed while sending.')
+  })
+
+  it('keeps the id when the save fails', async () => {
+    const { target } = await openPaper()
+    DocumentService.Save.mockRejectedValueOnce(new Error('disk full'))
+    await publishNow(target)
+    await vi.waitFor(() =>
+      expect(target.querySelector('.toast')?.textContent).toBe('Published. Save the document to keep its link to the article.'),
+    )
+    expect(editorText(target)).toContain('halmos-article: art_new')
+    await vi.waitFor(() => expect(DocumentService.SetDirty).toHaveBeenLastCalledWith(true))
+  })
+
+  it('republishes a document that has an id as a version, without writing it again', async () => {
+    const { target } = await openPaper(DOC.replace('---\n# ', 'halmos-article: art_old\n---\n# '))
+    PortalService.Publish.mockResolvedValueOnce({
+      id: 'art_old', url: 'https://halmos.pub/@ann/tides', versionURL: '', status: 'published',
+      publishedAt: 't', updatedAt: 't', version: 2, removed: 0,
+    })
+    listeners['menu:publish']({ data: null })
+    await vi.waitFor(() => expect(buttonByText(dialog(target, 'Publish')!, 'Publish Version 2')?.disabled).toBe(false))
+    buttonByText(dialog(target, 'Publish')!, 'Publish Version 2')!.click()
+    await vi.waitFor(() => expect(dialog(target, 'Publish')!.textContent).toContain('Published version 2'))
+    expect(PortalService.Publish.mock.calls[0][0]).toMatchObject({ articleID: 'art_old', version: 1 })
+    expect(DocumentService.Save).not.toHaveBeenCalled()
+  })
+
+  it('does not offer Publish when it cannot tell what publishing would do', async () => {
+    PortalService.PublishTarget.mockResolvedValueOnce({
+      kind: '', articleID: 'art_old', version: 0, licence: '', url: '', originalPath: '', error: { status: 0, code: 'network' },
+    })
+    const { target } = await openPaper(DOC.replace('---\n# ', 'halmos-article: art_old\n---\n# '))
+    listeners['menu:publish']({ data: null })
+    await vi.waitFor(() => expect(target.querySelector('.toast')?.textContent).toBe("Couldn't reach halmoseditor.com."))
+    expect(dialog(target, 'Publish')).toBeNull()
+  })
+
+  it('asks before unpublishing', async () => {
+    const { target } = await openPaper(DOC.replace('---\n# ', 'halmos-article: art_old\n---\n# '))
+    listeners['menu:unpublish']({ data: null })
+    await vi.waitFor(() => expect(dialog(target, 'Unpublish')).not.toBeNull())
+    expect(dialog(target, 'Unpublish')!.textContent).toContain(
+      "Unpublish 'Tides'? Its address will say 'Removed by its author'. Publishing again later restores it at the same address.",
+    )
+    expect(PortalService.Unpublish).not.toHaveBeenCalled()
+    buttonByText(dialog(target, 'Unpublish')!, 'Unpublish')!.click()
+    await vi.waitFor(() => expect(PortalService.Unpublish).toHaveBeenCalledWith('art_old'))
+    expect(editorText(target)).toContain('halmos-article: art_old')
+  })
+
+  it('cancelling Unpublish sends nothing', async () => {
+    const { target } = await openPaper(DOC.replace('---\n# ', 'halmos-article: art_old\n---\n# '))
+    listeners['menu:unpublish']({ data: null })
+    await vi.waitFor(() => expect(dialog(target, 'Unpublish')).not.toBeNull())
+    buttonByText(dialog(target, 'Unpublish')!, 'Cancel')!.click()
+    flushSync()
+    expect(dialog(target, 'Unpublish')).toBeNull()
+    expect(PortalService.Unpublish).not.toHaveBeenCalled()
+  })
+
+  it('says a document without an id is not published', async () => {
+    const { target } = await openPaper()
+    listeners['menu:unpublish']({ data: null })
+    await vi.waitFor(() => expect(target.querySelector('.toast')?.textContent).toBe('This document is not published.'))
+    expect(PortalService.Unpublish).not.toHaveBeenCalled()
   })
 })
 
