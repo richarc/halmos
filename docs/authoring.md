@@ -12,7 +12,7 @@ for producing a Halmos document.
 
 ---
 
-## Frontmatter: exactly ten keys
+## Frontmatter: exactly thirteen keys
 
 ```markdown
 ---
@@ -20,6 +20,7 @@ title: Yield response of winter wheat to late nitrogen
 author:
   - name: Ada Lovelace
     affiliation: University of London
+    orcid: 0000-0002-1825-0097
   - name: Charles Babbage
     affiliation: University of Cambridge
   - Mary Somerville
@@ -31,11 +32,14 @@ bibliography: references.bib
 csl: apa
 toc: true
 toc-depth: 3
+licence: CC-BY-4.0
+lang: en
 ---
 ```
 
 `title`, `author`, `date`, `abstract`, `bibliography`, `csl`, `toc`,
-`toc-depth`, `header` and `footer` are the **only** keys Halmos reads. All are optional. The bibliography path is
+`toc-depth`, `header`, `footer`, `licence`, `lang` and `halmos-article` are the
+**only** keys Halmos reads. All are optional. The bibliography path is
 resolved relative to the document, so the `.bib` normally sits beside it;
 `toc` and `toc-depth` are described under
 [A table of contents](#a-table-of-contents) below. `header` and `footer` are
@@ -57,11 +61,14 @@ yourself when you want one.
 - `title` is one line. Emphasis and inline maths work. A citation in it is
   shown as you typed it, not formatted.
 - `author` is one name (`author: Ada Lovelace`), a list of names, or a list
-  of entries with a `name` and an optional `affiliation`, as in the example.
+  of entries with a `name`, an optional `affiliation` and an optional
+  `orcid`, as in the example.
   A single `name:` entry also works. You can mix names and entries. Each
   different affiliation is numbered in order of first use; if everyone shares
   one, it is shown once under the names. In Word and LaTeX an author with an
-  affiliation is sent as "Name, Affiliation".
+  affiliation is sent as "Name, Affiliation". The `orcid` is the 16 digits
+  with hyphens, or the `https://orcid.org/` form. It is used only when you
+  publish; the preview and Word and LaTeX ignore it.
 - `date` is shown exactly as written. Halmos does not read or change it.
 - `abstract` is Markdown, normally a block written with `|` as above. Maths
   and citations work. A cross-reference in it, such as `@fig:yield`, is
@@ -69,6 +76,15 @@ yourself when you want one.
   links references in the body. Footnotes in it are listed under the
   abstract, not with the body's. A heading in it does not appear in the
   contents list.
+
+- `licence` (or `license`) and `lang` are read by File → Publish… only.
+  `licence` is one of `CC-BY-4.0`, `CC-BY-SA-4.0`, `CC-BY-NC-4.0`,
+  `CC-BY-NC-SA-4.0`, `CC-BY-ND-4.0`, `CC-BY-NC-ND-4.0`, `CC0-1.0` or
+  `all-rights-reserved`; without it, the Publish dialog asks. `lang` is a
+  language tag such as `en` or `fr-CA`; the article is `en` without it.
+- `halmos-article` is written by Halmos after the first publish
+  (`halmos-article: art_…`). It links the file to its article. Keep it, and
+  do not edit it. See [Publishing an article](publishing.md).
 
 The title and abstract are spell checked. If the YAML in the frontmatter is
 broken, or a key has a shape Halmos does not read, the title block is left

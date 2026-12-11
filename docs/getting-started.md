@@ -160,7 +160,7 @@ LaTeX exports may not get one either). A `#` starts a comment,
 whether it begins a line or follows a value, so to switch the contents on
 delete just the `#` at the start of the `toc:` line and leave the rest.
 
-Halmos reads exactly ten keys. Everything else is left alone.
+Halmos reads exactly thirteen keys. Everything else is left alone.
 
 | Key | What it does |
 |---|---|
@@ -174,6 +174,8 @@ Halmos reads exactly ten keys. Everything else is left alone.
 | `toc-depth` | How many heading levels the contents lists. Default 3. |
 | `header` | A line of text at the top of every page of an exported PDF (from page 2 when there is a title block). See [Getting the document out](#6-getting-the-document-out). |
 | `footer` | The same, at the bottom of every page. |
+| `licence`, `lang` | Read only by File → Publish…: the article's licence and language. See [Publishing an article](publishing.md). |
+| `halmos-article` | Written by Halmos after the first publish. It links the file to its article; keep it. |
 
 The lines in the new-document template begin with `#`, which makes them
 comments. To switch one on, delete the `#` and the space:

@@ -416,6 +416,9 @@ The full setup — Better BibTeX, an export that stays current, and what to do
 when a key inserts but will not resolve — is in
 **[docs/zotero-setup.md](docs/zotero-setup.md)**.
 
+Publishing a document as an article on Halmos Pub (File → Publish…) is
+covered in **[docs/publishing.md](docs/publishing.md)**.
+
 ## Exporting to PDF
 
 **Export → Export PDF…** (⌘E) prints the rendered preview, including maths,
@@ -528,6 +531,7 @@ frontend/src/
 docs/
   test-document.md    Manual verification document — markdown, then how it renders
   authoring.md        How to write a document Halmos reads, for humans or AI
+  publishing.md       Publishing an article to Halmos Pub
   zotero-setup.md     Better BibTeX setup, and the picker's failure modes
   zotero-export-text.bib  Bibliography for it, auto-synced from Zotero
   sample-data.csv     Table for exercising the chart builder's importer
