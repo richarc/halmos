@@ -76,6 +76,12 @@ func TestFrontmatterArticleID(t *testing.T) {
 		{"no block", "halmos-article: art_x\n", ""},
 		{"unclosed", "---\nhalmos-article: art_x\n", ""},
 		{"empty value", "---\nhalmos-article:\n---\n", ""},
+		{"first wins", "---\nhalmos-article: art_a\nhalmos-article: art_b\n---\n", "art_a"},
+		{"space before colon", "---\nhalmos-article : art_a\n---\n", "art_a"},
+		{"tab before colon", "---\nhalmos-article\t: art_a\nhalmos-article: art_b\n---\n", "art_a"},
+		{"first empty wins", "---\nhalmos-article:\nhalmos-article: art_b\n---\n", ""},
+		{"indented", "---\n  halmos-article: art_a\n---\n", ""},
+		{"longer key", "---\nhalmos-articles: art_a\n---\n", ""},
 	}
 	for _, c := range cases {
 		if got := frontmatterArticleID([]byte(c.doc)); got != c.want {

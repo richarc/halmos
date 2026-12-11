@@ -23,9 +23,12 @@ export function withArticleId(markdown: string, id: string): string {
   if (trailingEmpty) lines.pop()
   const closeIndex = lines.length - 1
   const inner = lines.slice(1, closeIndex)
+  // The first halmos-article line is the one every reader takes; it is
+  // replaced and any later ones removed, so no reader can see another id.
   const at = inner.findIndex((l) => KEY_LINE.test(l))
-  if (at >= 0) inner[at] = line
-  else inner.push(line)
-  const out = [lines[0], ...inner, lines[closeIndex]].join(eol) + (trailingEmpty ? eol : '')
+  const kept = inner.filter((l, i) => i <= at || !KEY_LINE.test(l))
+  if (at >= 0) kept[at] = line
+  else kept.push(line)
+  const out = [lines[0], ...kept, lines[closeIndex]].join(eol) + (trailingEmpty ? eol : '')
   return out + markdown.slice(block.length)
 }

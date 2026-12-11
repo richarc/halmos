@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -113,13 +114,19 @@ func frontmatterArticleID(doc []byte) string {
 	return ""
 }
 
+// articleKeyLine is a halmos-article line: column 0, spaces or tabs allowed
+// before the colon. The first such line decides, even when its value is
+// empty; the frontend's frontmatter.ts and articleIdentity.ts keep the same
+// rule.
+var articleKeyLine = regexp.MustCompile(`^halmos-article[ \t]*:(.*)$`)
+
 func articleIDIn(lines []string) string {
 	for _, l := range lines {
-		v, ok := strings.CutPrefix(l, "halmos-article:")
-		if !ok {
+		m := articleKeyLine.FindStringSubmatch(l)
+		if m == nil {
 			continue
 		}
-		v = strings.TrimSpace(v)
+		v := strings.TrimSpace(m[1])
 		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
 			v = v[1 : len(v)-1]
 		}

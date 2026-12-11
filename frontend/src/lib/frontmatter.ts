@@ -62,6 +62,8 @@ export interface Frontmatter {
   bodyStartLine: number
 }
 
+const ARTICLE_LINE = /^halmos-article[ \t]*:(.*)$/
+
 const KNOWN_KEYS = [
   'bibliography',
   'csl',
@@ -97,7 +99,17 @@ export function parseFrontmatter(markdown: string): Frontmatter {
   const lineKeys: readonly string[] = ['title', 'author', 'abstract', 'date', 'licence', 'lang']
   const blockLines = (match[1] ?? '').split(/\r?\n/)
   let altLicence: string | undefined
+  let articleSeen = false
   for (const [i, line] of blockLines.entries()) {
+    // halmos-article: the first line at column 0 wins, even with an empty
+    // value; spaces or tabs may come before the colon. articleIdentity.ts
+    // and Go's frontmatterArticleID read it by the same rule.
+    const article = ARTICLE_LINE.exec(line)
+    if (article) {
+      if (!articleSeen && article[1].trim()) result['halmos-article'] = unquote(article[1].trim())
+      articleSeen = true
+      continue
+    }
     // Block line i is document line i + 2 (line 1 is the opening fence).
     const top = line.match(/^([A-Za-z][\w-]*)\s*:/)
     if (top) {

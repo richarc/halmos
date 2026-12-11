@@ -292,6 +292,16 @@ describe('publishing keys', () => {
     expect(fm['halmos-article']).toBe('art_8f3k2m9q4x')
   })
 
+  // One rule with articleIdentity.ts and Go's frontmatterArticleID: the first
+  // halmos-article line at column 0 wins; spaces or tabs before the colon.
+  it('reads the first halmos-article line, allowing space before the colon', () => {
+    expect(fmOf('halmos-article: art_a\nhalmos-article: art_b')['halmos-article']).toBe('art_a')
+    expect(fmOf('halmos-article : art_a')['halmos-article']).toBe('art_a')
+    expect(fmOf('halmos-article\t: art_a\nhalmos-article: art_b')['halmos-article']).toBe('art_a')
+    expect(fmOf('halmos-article:\nhalmos-article: art_b')['halmos-article']).toBeUndefined()
+    expect(fmOf('  halmos-article: art_a')['halmos-article']).toBeUndefined()
+  })
+
   it('reads an author orcid as written', () => {
     const fm = fmOf('author: [{name: Ada Lin, orcid: 0000-0002-1825-0097}, Tomás Ferreira]')
     expect(fm.authors).toEqual([{ name: 'Ada Lin', orcid: '0000-0002-1825-0097' }, { name: 'Tomás Ferreira' }])

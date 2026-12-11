@@ -32,4 +32,20 @@ describe('withArticleId', () => {
       '---\r\nhalmos-article: art_x\r\n---\r\nBody\r\nmore\r\n',
     )
   })
+
+  it('replaces the first halmos-article line and removes any later ones', () => {
+    expect(withArticleId('---\nhalmos-article: a\ntitle: A\nhalmos-article: b\n---\nBody', 'art_x')).toBe(
+      '---\nhalmos-article: art_x\ntitle: A\n---\nBody',
+    )
+  })
+
+  it('replaces a line with space before the colon', () => {
+    expect(withArticleId('---\nhalmos-article : a\n---\nBody', 'art_x')).toBe('---\nhalmos-article: art_x\n---\nBody')
+  })
+
+  it('leaves an indented halmos-article line alone', () => {
+    expect(withArticleId('---\nx:\n  halmos-article: a\n---\nBody', 'art_x')).toBe(
+      '---\nx:\n  halmos-article: a\nhalmos-article: art_x\n---\nBody',
+    )
+  })
 })
