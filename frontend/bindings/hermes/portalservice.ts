@@ -92,6 +92,16 @@ export function ReadExportImage(docPath: string, src: string): $CancellablePromi
 }
 
 /**
+ * ReadRemoteImage downloads an image the document links to, for File →
+ * Publish…. Error is not_found (404 or 410), too_large, unsupported (not an
+ * image) or unreadable (anything else, a refused address included). Mime is
+ * detected from the bytes, except SVG, which the frontend rasterises.
+ */
+export function ReadRemoteImage(rawURL: string): $CancellablePromise<$models.ExportImage> {
+    return $Call.ByID(2568110398, rawURL);
+}
+
+/**
  * RevealExport shows an exported file in Finder (the toast's Show in
  * Finder). Wails' Browser.OpenFile opens a file or folder, but cannot select
  * one inside its folder.
