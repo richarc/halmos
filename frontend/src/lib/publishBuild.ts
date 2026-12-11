@@ -81,7 +81,10 @@ export async function buildArticle(
     } catch {
       return { status: 'unreadable' as ImageStatus }
     }
-    if (read.error) return { status: read.error as ImageStatus }
+    if (read.error) {
+      const known = ['not_found', 'too_large', 'unreadable']
+      return { status: (known.includes(read.error) ? read.error : 'unreadable') as ImageStatus }
+    }
     let ext = EXT[read.mime]
     let data = read.base64
     if (!ext) {
@@ -98,14 +101,26 @@ export async function buildArticle(
     return { key, status: 'sent' as ImageStatus }
   }
 
+  // cloneNode copies a canvas element but not its pixels: read the live ones.
+  const live = [...root.querySelectorAll<HTMLCanvasElement>('.vega-lite-chart canvas')]
+  const copies = [...sheet.querySelectorAll<HTMLCanvasElement>('.vega-lite-chart canvas')]
   let d = 0
-  for (const canvas of sheet.querySelectorAll<HTMLCanvasElement>('.vega-lite-chart canvas')) {
+  live.forEach((canvas, i) => {
+    const copy = copies[i]
+    if (!copy) return
+    let data = ''
+    try {
+      data = deps.canvasToPng(canvas)
+    } catch {
+      data = ''
+    }
+    if (!data) return
     const key = `diagrams/${++d}.png`
-    images[key] = deps.canvasToPng(canvas)
+    images[key] = data
     const img = sheet.ownerDocument.createElement('img')
     img.setAttribute('src', key)
-    canvas.replaceWith(img)
-  }
+    copy.replaceWith(img)
+  })
 
   return { html: sheet.innerHTML, images, imageResults }
 }

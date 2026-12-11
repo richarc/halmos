@@ -90,6 +90,33 @@ describe('buildArticle', () => {
     expect(r.images['diagrams/1.png']).toBe('CCCC')
   })
 
+  it('reads live canvases and replaces the clone\'s', async () => {
+    const root = sheet('<div class="vega-lite-chart"><canvas></canvas></div><div class="vega-lite-chart"><canvas></canvas></div>')
+    const seen: Element[] = []
+    const d = deps({ canvasToPng: vi.fn((c: HTMLCanvasElement) => { seen.push(c); return 'C' + seen.length }) })
+    const r = await buildArticle(root, d)
+    expect(seen).toEqual([...root.querySelectorAll('canvas')])
+    expect(seen[0]).toBe(root.querySelectorAll('canvas')[0])
+    expect(r.html).toBe('<div class="vega-lite-chart"><img src="diagrams/1.png"></div><div class="vega-lite-chart"><img src="diagrams/2.png"></div>')
+    expect(root.querySelectorAll('canvas')).toHaveLength(2)
+  })
+
+  it('leaves a canvas that cannot be read', async () => {
+    const root = sheet('<div class="vega-lite-chart"><canvas></canvas></div><div class="vega-lite-chart"><canvas></canvas></div>')
+    let n = 0
+    const d = deps({ canvasToPng: vi.fn(() => { if (n++ === 0) throw new Error('x'); return '' }) })
+    const r = await buildArticle(root, d)
+    expect(r.html).not.toContain('<img')
+    expect(r.html.match(/<canvas/g)).toHaveLength(2)
+    expect(r.images).toEqual({})
+  })
+
+  it('maps a rejected or unknown read error to unreadable', async () => {
+    const d = deps({ readImage: vi.fn(async (s: string) => { if (s === 'a.png') throw new Error('x'); return { base64: '', mime: '', error: 'weird' } }) })
+    const r = await buildArticle(sheet(`<img src="${route('a.png')}"><img src="${route('b.png')}">`), d)
+    expect(r.imageResults.map((x) => x.status)).toEqual(['unreadable', 'unreadable'])
+  })
+
   it('records not_found, too_large, unreadable', async () => {
     const errs: Record<string, string> = { 'a.png': 'not_found', 'b.png': 'too_large', 'c.png': 'unreadable' }
     const d = deps({ readImage: vi.fn(async (s: string) => ({ base64: '', mime: '', error: errs[s] })) })
