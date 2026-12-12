@@ -621,8 +621,8 @@ func addExportMenu(menu *application.Menu, emit func(name string, data ...any), 
 	}, doc)
 }
 
-// addPublishItems ends the File menu with Publish… and Unpublish…, in their
-// own group. Neither has an accelerator. The frontend holds the document and
+// addPublishItems ends the File menu with Publish…, Article Status… and
+// Unpublish…, in their own group. None has an accelerator. The frontend holds the document and
 // its details, so Go only emits.
 func addPublishItems(file *application.Menu, emit func(name string, data ...any), cmds *commandSet) {
 	fileP := []string{"File"}
@@ -630,6 +630,9 @@ func addPublishItems(file *application.Menu, emit func(name string, data ...any)
 	file.AddSeparator()
 	cmds.item(file.Add("Publish…"), fileP, func() {
 		emit("menu:publish")
+	}, doc)
+	cmds.item(file.Add("Article Status…"), fileP, func() {
+		emit("menu:article-status")
 	}, doc)
 	cmds.item(file.Add("Unpublish…"), fileP, func() {
 		emit("menu:unpublish")

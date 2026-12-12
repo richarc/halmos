@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   language the page will carry, and checks the document. Errors, such as a
   missing title, stop Publish. Warnings, such as a citation that is not in
   the bibliography, do not. Clicking a check goes to its line.
+- The status bar says when a document is published, which version, and
+  whether its text has been edited since. File → Article Status… shows the
+  address, every version with its date and note, and the reason if Halmos
+  Pub has taken something down. A new version can carry a note on what
+  changed.
 - File → Unpublish… withdraws the article. Publishing again brings it back
   at the same address.
 - New frontmatter keys: `licence`, `lang` and an author's `orcid`, used

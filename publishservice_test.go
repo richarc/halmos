@@ -381,3 +381,105 @@ func TestArticleURLHosts(t *testing.T) {
 		}
 	}
 }
+
+// The change note goes with a new version only; the fingerprint is this
+// Mac's and never goes at all.
+func TestPublishChangeNoteAndFingerprint(t *testing.T) {
+	s, f := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/articles":       {{201, publishReply, nil}},
+		"/articles/art_x": {{200, publishReply, nil}, {200, publishReply, nil}},
+	}))
+	req := samplePublish()
+	req.ChangeNote, req.Fingerprint = "  Fixed Table 1\n", "1-abc"
+	if res := s.Publish(req); res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	req.ArticleID, req.Version = "art_x", 1
+	if res := s.Publish(req); res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	req.ChangeNote = "   "
+	if res := s.Publish(req); res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	post, puts := f.bodies["/articles"][0], f.bodies["/articles/art_x"]
+	if _, has := post["change_note"]; has {
+		t.Error("a new article was sent a change note")
+	}
+	if puts[0]["change_note"] != "Fixed Table 1" {
+		t.Errorf("change_note %v", puts[0]["change_note"])
+	}
+	if _, has := puts[1]["change_note"]; has {
+		t.Error("an empty change note was sent")
+	}
+	for _, b := range append(puts, post) {
+		if _, has := b["fingerprint"]; has {
+			t.Error("the fingerprint was sent")
+		}
+	}
+	if r, _, _ := s.articles.get("art_x"); r.Fingerprint != "1-abc" {
+		t.Errorf("recorded fingerprint %q", r.Fingerprint)
+	}
+}
+
+func TestPublishedRecord(t *testing.T) {
+	dir := t.TempDir()
+	orig := filepath.Join(dir, "paper.md")
+	os.WriteFile(orig, []byte("---\nhalmos-article: art_x\n---\n# Hi\n"), 0o644)
+	s, f := newPublishService(t, nil)
+	if got := s.PublishedRecord(orig, "art_x"); got.Known {
+		t.Errorf("got %+v with no record", got)
+	}
+	putRecord(t, s, "art_x", articleRecord{Path: orig, Version: 2, URL: "https://halmos.pub/@a/p", Status: "published", UpdatedAt: "u", Fingerprint: "1-abc"})
+	want := PublishedRecord{Known: true, Version: 2, URL: "https://halmos.pub/@a/p", Status: "published", UpdatedAt: "u", Fingerprint: "1-abc"}
+	if got := s.PublishedRecord(orig, "art_x"); got != want {
+		t.Errorf("got %+v", got)
+	}
+	want.OriginalPath = orig
+	if got := s.PublishedRecord(filepath.Join(dir, "copy.md"), "art_x"); got != want {
+		t.Errorf("copy: got %+v", got)
+	}
+	if n := f.count("/articles/art_x"); n != 0 {
+		t.Errorf("%d HTTP calls", n)
+	}
+}
+
+// Reading an article updates the record's status and nothing else: a newer
+// version there must still meet version_conflict on the next publish.
+func TestArticleRecordsOnlyTheStatus(t *testing.T) {
+	reply := func(version, status string) fakeResp {
+		return fakeResp{200, `{"id":"art_x","url":"https://halmos.pub/@a/p","status":"` + status + `","version":` + version + `,"versions":[]}`, nil}
+	}
+	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/articles/art_x": {reply("3", "taken_down"), reply("1", "published")},
+	}))
+	before := articleRecord{Path: "/docs/paper.md", Version: 2, Status: "published", Fingerprint: "1-abc"}
+	putRecord(t, s, "art_x", before)
+	if st := s.Article("art_x"); st.Error != nil {
+		t.Fatal(st.Error)
+	}
+	want := before
+	want.Status = "taken_down"
+	if r, _, _ := s.articles.get("art_x"); r != want {
+		t.Errorf("record %+v", r)
+	}
+	// An answer older than the record is left out of it.
+	if st := s.Article("art_x"); st.Error != nil {
+		t.Fatal(st.Error)
+	}
+	if r, _, _ := s.articles.get("art_x"); r != want {
+		t.Errorf("record %+v after an older answer", r)
+	}
+}
+
+func TestArticleMakesNoRecord(t *testing.T) {
+	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/articles/art_x": {{200, `{"id":"art_x","url":"https://halmos.pub/@a/p","status":"published","version":3,"versions":[]}`, nil}},
+	}))
+	if st := s.Article("art_x"); st.Error != nil {
+		t.Fatal(st.Error)
+	}
+	if _, ok, _ := s.articles.get("art_x"); ok {
+		t.Error("reading an article made a record")
+	}
+}

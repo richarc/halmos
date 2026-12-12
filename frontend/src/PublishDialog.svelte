@@ -19,8 +19,9 @@
     /** Set when building the article failed: said instead of the details. */
     prepareError?: string
     target: PublishTarget
-    /** `licence` is the picker's choice; null when the document sets it. */
-    onpublish: (licence: LicenceId | null, asNewArticle: boolean) => Promise<PublishResult>
+    /** `licence` is the picker's choice; null when the document sets it.
+        `changeNote` is '' for a new article. */
+    onpublish: (licence: LicenceId | null, asNewArticle: boolean, changeNote: string) => Promise<PublishResult>
     onjump: (line: number) => void
     onclose: () => void
   }
@@ -34,6 +35,7 @@
   let conflictDate = $state('')
   let noticeURL = $state('')
   let copied = $state(false)
+  let changeNote = $state('')
 
   // Each opening starts fresh, with the licence the last version used
   // selected; a first publish selects nothing.
@@ -50,6 +52,7 @@
         conflictDate = ''
         noticeURL = ''
         copied = false
+        changeNote = ''
       }
       wasOpen = o
     })
@@ -73,6 +76,7 @@
     return [...groups.entries()]
   })
   const licenceInfo = $derived(LICENCES.find((l) => l.id === details?.licence))
+  const newVersion = $derived(target.kind === 'version' || target.kind === 'copy')
   const firstPublish = $derived(target.kind === 'new' || target.kind === 'unknown')
 
   const GROUP_NAMES: Record<string, string> = {
@@ -99,7 +103,7 @@
     noticeURL = ''
     let r: PublishResult
     try {
-      r = await onpublish(licence, asNewArticle)
+      r = await onpublish(licence, asNewArticle, asNewArticle ? '' : changeNote)
     } catch {
       r = { id: '', url: '', versionURL: '', status: '', publishedAt: '', updatedAt: '', version: 0, removed: 0, error: { status: 0, code: 'network' } }
     }
@@ -236,6 +240,15 @@
         <dt>Language</dt>
         <dd>{details.lang}{@render source('lang', details.lines.lang)}</dd>
       </dl>
+
+      {#if newVersion}
+        <label class="publish-change-note">
+          What changed (optional)
+          <!-- 500 is the contract's limit for change_note. -->
+          <textarea rows="2" maxlength="500" bind:value={changeNote} disabled={phase === 'sending'}></textarea>
+          <span class="dialog-hint">Readers see this in the article's list of versions.</span>
+        </label>
+      {/if}
 
       {#if firstPublish}
         <p class="dialog-hint">

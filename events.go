@@ -32,6 +32,7 @@ func init() {
 	application.RegisterEvent[application.Void]("menu:export-html")
 	application.RegisterEvent[string]("menu:export-pandoc")
 	application.RegisterEvent[application.Void]("menu:publish")
+	application.RegisterEvent[application.Void]("menu:article-status")
 	application.RegisterEvent[application.Void]("menu:unpublish")
 	application.RegisterEvent[application.Void]("menu:account")
 	application.RegisterEvent[application.Void]("menu:check-updates")

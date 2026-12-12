@@ -279,7 +279,8 @@ export interface PublishMetadata {
 
 /**
  * PublishRequest is what the frontend asks to publish. ArticleID empty is a
- * new article; otherwise a new version of it, on top of Version.
+ * new article; otherwise a new version of it, on top of Version, with
+ * ChangeNote for the list of versions. Fingerprint stays in the record.
  */
 export interface PublishRequest {
     "docPath": string;
@@ -288,6 +289,12 @@ export interface PublishRequest {
     "html": string;
     "images": { [_ in string]?: string } | null;
     "metadata": PublishMetadata;
+
+    /**
+     * ChangeNote is sent only with a new version.
+     */
+    "changeNote": string;
+    "fingerprint": string;
 }
 
 /**
@@ -321,6 +328,20 @@ export interface PublishTarget {
     "url": string;
     "originalPath": string;
     "error"?: PortalError | null;
+}
+
+/**
+ * PublishedRecord is what this Mac remembers of the article a document
+ * carries the id of. OriginalPath is set when the document is a copy.
+ */
+export interface PublishedRecord {
+    "known": boolean;
+    "version": number;
+    "url": string;
+    "status": string;
+    "updatedAt": string;
+    "fingerprint": string;
+    "originalPath": string;
 }
 
 /**

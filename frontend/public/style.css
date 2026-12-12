@@ -632,6 +632,9 @@ textarea:focus-visible,
   font-size: 12px; color: var(--muted);
   display: flex; align-items: center; gap: 16px;
 }
+/* Where a published document stands; a takedown takes the error colour. */
+.status-bar .article-status { color: var(--muted); font-size: 12px; padding: 0; }
+.status-bar .article-status.article-down { color: var(--cite-error-fg); }
 /* An error, so it takes the error colour — always with words. */
 .status-bar .unknown-count { margin-left: auto; color: var(--cite-error-fg); font-size: 12px; padding: 0; }
 .unknown-list {
@@ -811,6 +814,16 @@ dialog::backdrop { background: var(--backdrop); }
 /* Why Publish is disabled: a line of its own above the buttons. */
 .publish-dialog .modal-buttons { flex-wrap: wrap; }
 .publish-blocked { flex: 1 0 100%; margin: 0; font-size: 13px; text-align: right; }
+/* What changed, sent with a new version. */
+.publish-change-note { display: block; margin-top: 12px; }
+.publish-change-note textarea { display: block; width: 100%; box-sizing: border-box; margin: 4px 0 2px; font: inherit; resize: vertical; }
+/* File → Article Status…: one row per version, its note on a line below. */
+.article-status-dialog { width: min(520px, 90vw); }
+.article-status-dialog .modal-buttons { flex-wrap: wrap; }
+.article-versions { list-style: none; margin: 4px 0 8px; padding: 0; max-height: 40vh; overflow-y: auto; }
+.article-versions li { display: flex; flex-wrap: wrap; gap: 0 12px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.article-note { flex: 1 0 100%; overflow-wrap: anywhere; }
+.article-versions .article-down { color: var(--cite-error-fg); }
 .publish-result { font-size: 15px; font-weight: 600; }
 .publish-address { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 /* The alternative action (Don't Save, Discard Draft) stands apart on the

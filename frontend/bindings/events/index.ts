@@ -54,6 +54,11 @@ export const MenuAccount = "menu:account";
 export const MenuAcknowledgements = "menu:acknowledgements";
 
 /**
+ * Name of the custom event "menu:article-status".
+ */
+export const MenuArticleStatus = "menu:article-status";
+
+/**
  * Name of the custom event "menu:check-updates".
  */
 export const MenuCheckUpdates = "menu:check-updates";

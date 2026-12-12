@@ -14,6 +14,7 @@ import {
   withChosenLicence,
   type Prepared,
 } from './publishFlow'
+import { articleFingerprint } from './articleStatus'
 
 const DOC = '---\ntitle: Tides\nauthor: Ann Lee\n---\n# Tides\n\nAs [@moon] shows.\n'
 
@@ -85,7 +86,14 @@ describe('publishRequest', () => {
       html: '<p>x</p>',
       images: { 'images/1.png': 'AAAA' },
       metadata: { title: 'Tides', authors: [{ name: 'Ann Lee' }], licence: 'CC-BY-4.0', lang: 'en', references: refs },
+      changeNote: '',
+      fingerprint: articleFingerprint(DOC),
     })
+  })
+
+  it('carries the change note, trimmed, for a new version only', () => {
+    expect(publishRequest(prepared(), 'CC-BY-4.0', 'art_1', 3, ' Fixed Table 1\n')?.changeNote).toBe('Fixed Table 1')
+    expect(publishRequest(prepared(), 'CC-BY-4.0', '', 0, 'Fixed Table 1')?.changeNote).toBe('')
   })
 
   it('is null while anything blocks', () => {

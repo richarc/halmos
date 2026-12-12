@@ -4,8 +4,8 @@ File → Publish… puts the open document on Halmos Pub as a public article.
 The page looks like the preview. Publish again and the new text becomes a
 new version at the same address.
 
-Publish… and Unpublish… are at the end of the File menu and in the command
-palette. They have no keyboard shortcut.
+Publish…, Article Status… and Unpublish… are at the end of the File menu
+and in the command palette. They have no keyboard shortcut.
 
 ---
 
@@ -140,8 +140,39 @@ the life of the article.
 Each publish after the first is a new version at the same address.
 Readers see the latest version.
 
+When you publish a new version, **What changed** in the Publish dialog takes
+a short note, up to 500 characters. It is optional. Readers see it in the
+article's list of versions.
+
 If the same article was published from another Mac since this one last
 did, Halmos says so and offers to publish as the next version.
+
+## Article status
+
+When a document has been published, the status bar says so beside the file
+name:
+
+| Status bar | Meaning |
+|---|---|
+| Published version 2 | The text is as you published it, or Halmos cannot tell |
+| Published version 2, edited since | The text has changed since you published it from this Mac |
+| Newer version published | Another Mac has published a later version |
+| Copy of a published article | The file is a copy; the published original is elsewhere |
+| Unpublished | You withdrew the article |
+| Taken down, or Version 2 taken down | Halmos Pub removed the article, or its latest version |
+
+Click it, or choose File → Article Status…, for the address, every version
+with its date and note, and the reason for a takedown with a link to the
+notice.
+
+"Edited since" compares the document's text only. It does not notice a
+changed image file or bibliography. It also cannot compare with a version
+published from another Mac.
+
+When you open a published document, Halmos asks Halmos Pub for the article's
+state, using your connected account. It sends the article's id and none of
+the document's text. If you are offline or not connected, the status bar
+shows what this Mac last knew.
 
 ## The halmos-article line
 

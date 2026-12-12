@@ -85,6 +85,21 @@ afterEach(() => {
 })
 
 describe('PublishDialog', () => {
+  it('takes a note on what changed for a new version, and none for a first publish', async () => {
+    show({ target: VERSION })
+    const note = document.body.querySelector<HTMLTextAreaElement>('.publish-change-note textarea')!
+    expect(note.maxLength).toBe(500)
+    note.value = 'Fixed Table 1'
+    note.dispatchEvent(new Event('input', { bubbles: true }))
+    flushSync()
+    button('Publish Version 4')!.click()
+    await vi.waitFor(() => expect(props.onpublish).toHaveBeenCalledWith('CC-BY-SA-4.0', false, 'Fixed Table 1'))
+    unmount(cmp!)
+    document.body.innerHTML = ''
+    show()
+    expect(document.body.querySelector('.publish-change-note')).toBeNull()
+  })
+
   it('shows the details that will be sent', () => {
     const body = show()
     expect(body.textContent).toContain('Tides')
@@ -160,7 +175,7 @@ describe('PublishDialog', () => {
     expect(body.textContent).toContain('Set in the document')
     expect(button('Publish')!.disabled).toBe(false)
     button('Publish')!.click()
-    await vi.waitFor(() => expect(props.onpublish).toHaveBeenCalledWith(null, false))
+    await vi.waitFor(() => expect(props.onpublish).toHaveBeenCalledWith(null, false, ''))
   })
 
   it('is not modal, so the editor stays usable', () => {
@@ -191,7 +206,7 @@ describe('PublishDialog', () => {
     expect(document.body.textContent).toContain('/docs/original.md')
     expect(button("Publish as a New Version of 'Tides'")).toBeTruthy()
     button('Publish as a New Article')!.click()
-    await vi.waitFor(() => expect(props.onpublish).toHaveBeenCalledWith('CC-BY-SA-4.0', true))
+    await vi.waitFor(() => expect(props.onpublish).toHaveBeenCalledWith('CC-BY-SA-4.0', true, ''))
   })
 
   it('offers only a new article when the portal does not know the id', () => {
@@ -246,7 +261,7 @@ describe('PublishDialog', () => {
     pick('CC-BY-4.0')
     button('Publish')!.click()
     await vi.waitFor(() => expect(button('Open in Browser')).toBeTruthy())
-    expect(props.onpublish).toHaveBeenCalledWith('CC-BY-4.0', false)
+    expect(props.onpublish).toHaveBeenCalledWith('CC-BY-4.0', false, '')
     expect(document.body.textContent).toContain('https://halmos.pub/@ann/tides')
     expect(document.body.textContent).not.toContain('left out')
     button('Open in Browser')!.click()
@@ -307,7 +322,7 @@ describe('PublishDialog', () => {
     expect(button('Cancel')).toBeTruthy()
     button('Publish as Version 6')!.click()
     await vi.waitFor(() => expect(onpublish).toHaveBeenCalledTimes(2))
-    expect(onpublish).toHaveBeenLastCalledWith('CC-BY-SA-4.0', false)
+    expect(onpublish).toHaveBeenLastCalledWith('CC-BY-SA-4.0', false, '')
   })
 
   it('a takedown offers the notice from the article', async () => {
@@ -328,7 +343,7 @@ describe('PublishDialog', () => {
     button('Publish Version 4')!.click()
     await vi.waitFor(() => expect(button('Publish as a New Article')).toBeTruthy())
     button('Publish as a New Article')!.click()
-    await vi.waitFor(() => expect(onpublish).toHaveBeenLastCalledWith('CC-BY-SA-4.0', true))
+    await vi.waitFor(() => expect(onpublish).toHaveBeenLastCalledWith('CC-BY-SA-4.0', true, ''))
   })
 
   it('shows a plain message for an answer with no next step', async () => {

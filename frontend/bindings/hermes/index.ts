@@ -46,6 +46,7 @@ export type {
     PublishRequest,
     PublishResult,
     PublishTarget,
+    PublishedRecord,
     ResolvedStyle,
     SaveResult,
     Settings,

@@ -25,6 +25,9 @@ type articleRecord struct {
 	PublishedAt string `json:"publishedAt"`
 	UpdatedAt   string `json:"updatedAt"`
 	Status      string `json:"status"`
+	// Fingerprint is the frontend's, of the text this version was built
+	// from (lib/articleStatus.ts). Opaque here, and never sent.
+	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
 // articleStore is <dataDir>/articles.json: an object of records keyed by
@@ -74,6 +77,29 @@ func (s *articleStore) get(id string) (articleRecord, bool, error) {
 func (s *articleStore) put(id string, r articleRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.putLocked(id, r)
+}
+
+// setStatus records the article's status as the portal gave it with version,
+// and nothing else. Without a record, or with one of a newer version than
+// the answer, it does nothing.
+func (s *articleStore) setStatus(id, status string, version int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	m, err := s.load()
+	if err != nil {
+		return err
+	}
+	r, ok := m[id]
+	if !ok || r.Status == status || version < r.Version {
+		return nil
+	}
+	r.Status = status
+	return s.putLocked(id, r)
+}
+
+// putLocked is put for a caller that holds mu.
+func (s *articleStore) putLocked(id string, r articleRecord) error {
 	m, err := s.load()
 	if err != nil {
 		var syn *json.SyntaxError

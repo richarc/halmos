@@ -26,7 +26,7 @@ export function Account(): $CancellablePromise<$models.AccountInfo> {
 }
 
 /**
- * Article reads the article's state (§4). It writes nothing.
+ * Article reads the article's state (§4) and records its status.
  */
 export function Article(articleID: string): $CancellablePromise<$models.ArticleState> {
     return $Call.ByID(1944219839, articleID);
@@ -81,6 +81,14 @@ export function Publish(req: $models.PublishRequest): $CancellablePromise<$model
  */
 export function PublishTarget(docPath: string, articleID: string): $CancellablePromise<$models.PublishTarget> {
     return $Call.ByID(2979456679, docPath, articleID);
+}
+
+/**
+ * PublishedRecord answers from this Mac's record alone, with no call, so a
+ * document's status shows as it opens, offline too.
+ */
+export function PublishedRecord(docPath: string, articleID: string): $CancellablePromise<$models.PublishedRecord> {
+    return $Call.ByID(437504510, docPath, articleID);
 }
 
 /**

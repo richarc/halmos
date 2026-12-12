@@ -4,10 +4,12 @@
   import { DocumentService, DemoService, PortalService, CommandService, StyleService, SettingsService, UpdateService } from '../bindings/hermes'
   import type {
     Settings, Draft, UpdateResult, WelcomeInfo, AccountInfo, PortalError, ConvertRequest, ResolvedStyle, TutorialResult,
-    PublishResult, PublishTarget,
+    ArticleState, PublishedRecord, PublishResult, PublishTarget,
   } from '../bindings/hermes/models'
   import ConnectDialog, { type ConnectState } from './ConnectDialog.svelte'
   import PublishDialog from './PublishDialog.svelte'
+  import ArticleStatus from './ArticleStatus.svelte'
+  import { ARTICLE_ID_RE, editedSince, statusLabel } from './lib/articleStatus'
   import { plainText, type LicenceId } from './lib/articleDetails'
   import {
     prepareArticle,
@@ -1087,6 +1089,7 @@
   function onPairing(ev: { state: string; email?: string; error?: PortalError | null }) {
     if (connectState?.kind !== 'waiting') return
     if (ev.state === 'approved') {
+      void refreshArticle()
       const resume = pendingExport
       pendingExport = null
       if (resume) {
@@ -1258,7 +1261,7 @@
   $effect(() => () => preparePublishSoon.cancel())
 
   // `licence` is the picker's choice, null when the document sets one.
-  async function sendPublish(licence: LicenceId | null, asNewArticle: boolean): Promise<PublishResult> {
+  async function sendPublish(licence: LicenceId | null, asNewArticle: boolean, changeNote: string): Promise<PublishResult> {
     preparePublishSoon.cancel()
     // Only the build the author saw is sent. If the text changed since, the
     // new build is shown instead, and Publish is pressed again.
@@ -1269,7 +1272,7 @@
       p = null
     }
     const t = publishTarget
-    const req = p && publishRequest(p, licence, asNewArticle ? '' : t.articleID, asNewArticle ? 0 : t.version)
+    const req = p && publishRequest(p, licence, asNewArticle ? '' : t.articleID, asNewArticle ? 0 : t.version, changeNote)
     if (!req) {
       return {
         id: '', url: '', versionURL: '', status: '', publishedAt: '', updatedAt: '', version: 0, removed: 0,
@@ -1305,6 +1308,8 @@
     })
     if (kept === 'unsaved') toast('Published. Save the document to keep its link to the article.')
     if (kept === 'unwritten') toast(`Published, but the article's id (${r.id}) could not be written into the document.`)
+    articleState = null // what the portal said before this publish
+    void refreshArticle()
     return r
   }
 
@@ -1349,7 +1354,91 @@
       }
       return
     }
+    if (ask.id === articleID) {
+      articleGeneration++ // an answer still on its way is older than this one
+      articleChecking = false
+      articleError = null
+      articleState = st
+    }
     toast(`Unpublished '${ask.title}'.`)
+  }
+
+  // Where the published document stands (lib/articleStatus.ts), for the
+  // status bar and File → Article Status…. This Mac's record answers as the
+  // document opens; the portal is asked once the id has stood still, so
+  // typing one asks nothing on the way, and again when the dialog opens. A
+  // failure shows only in the dialog.
+  const ARTICLE_CHECK_DELAY_MS = 1000
+  const NO_RECORD: PublishedRecord = { known: false, version: 0, url: '', status: '', updatedAt: '', fingerprint: '', originalPath: '' }
+  const articleID = $derived.by(() => {
+    const id = fm['halmos-article'] ?? ''
+    return path && ARTICLE_ID_RE.test(id) ? id : ''
+  })
+  let articleRecord = $state.raw<PublishedRecord>(NO_RECORD)
+  let articleState = $state.raw<ArticleState | null>(null)
+  let articleError = $state.raw<PortalError | null>(null)
+  let articleChecking = $state(false)
+  let articleEdited = $state<boolean | null>(null)
+  let articleStatusOpen = $state(false)
+  let articleGeneration = 0
+  const articleStatus = $derived(articleID ? statusLabel(articleRecord, articleState, articleEdited) : null)
+
+  async function refreshArticle(wait = 0) {
+    const generation = ++articleGeneration
+    const id = articleID
+    const docPath = path
+    articleChecking = false
+    if (!id || !docPath) return
+    const rec = await PortalService.PublishedRecord(docPath, id).catch(() => NO_RECORD)
+    if (generation !== articleGeneration) return
+    articleRecord = rec
+    articleChecking = true
+    if (wait > 0) {
+      await new Promise((r) => setTimeout(r, wait))
+      if (generation !== articleGeneration) return
+    }
+    const st = await PortalService.Article(id).catch(() => null)
+    if (generation !== articleGeneration) return
+    articleChecking = false
+    articleError = st ? (st.error ?? null) : { status: 0, code: 'network' }
+    if (st && !st.error) articleState = st
+  }
+
+  $effect(() => {
+    void articleID
+    void path
+    untrack(() => {
+      articleRecord = NO_RECORD
+      articleState = null
+      articleError = null
+      articleEdited = null
+      void refreshArticle(ARTICLE_CHECK_DELAY_MS)
+    })
+  })
+
+  // Compared a moment after the last edit: it reads the whole text.
+  const compareArticle = debounce(() => {
+    articleEdited = articleID ? editedSince(articleRecord, articleState, content) : null
+  }, 300)
+  $effect(() => {
+    void content
+    void articleRecord
+    void articleState
+    compareArticle()
+  })
+  $effect(() => () => {
+    compareArticle.cancel()
+    articleGeneration++
+  })
+
+  function openArticleStatus() {
+    if (publishOpen) {
+      toast('Close the Publish dialog first.')
+      return
+    }
+    if (publishBlocked()) return
+    articleStatusOpen = true
+    void refreshArticle()
   }
 
   // Format → Citation Style. Writes `csl:` through the editor so it is one
@@ -2057,6 +2146,7 @@
       updateNotice !== null ||
       connectState !== null ||
       publishOpen ||
+      articleStatusOpen ||
       unpublishAsk !== null ||
       accountOpen ||
       portalAlert !== null,
@@ -2174,6 +2264,7 @@
           if (ev.data === 'docx' || ev.data === 'latex') void exportPandoc(ev.data)
         },
         'menu:publish': () => void openPublish(),
+        'menu:article-status': () => openArticleStatus(),
         'menu:unpublish': () => requestUnpublish(),
         'menu:account': () => void openAccount(),
         'portal:pairing': (ev) => onPairing(ev.data),
@@ -2317,6 +2408,11 @@
 
   <footer class="status-bar">
     <span class="status-name">{filename}{dirty ? ' — Edited' : ''}</span>
+    {#if articleStatus}
+      <button class="link-button article-status" class:article-down={articleStatus.alert} onclick={openArticleStatus}
+        >{articleStatus.text}</button
+      >
+    {/if}
     {#if unknown.length > 0}
       <button class="link-button unknown-count" onclick={() => (unknownOpen = true)}
         >{unknown.length} unknown citation{unknown.length === 1 ? '' : 's'}</button
@@ -2566,6 +2662,25 @@
     ondone={() => (connectState = null)}
   />
 
+  <ArticleStatus
+    open={articleStatusOpen}
+    {articleID}
+    record={articleRecord}
+    article={articleState}
+    error={articleError}
+    checking={articleChecking}
+    edited={articleEdited}
+    onpublish={() => {
+      articleStatusOpen = false
+      void openPublish()
+    }}
+    onconnect={() => {
+      articleStatusOpen = false
+      pendingExport = null
+      connectState = { kind: 'ask' }
+    }}
+    onclose={() => (articleStatusOpen = false)}
+  />
   <PublishDialog
     open={publishOpen}
     prepared={publishPrepared}

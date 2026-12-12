@@ -688,7 +688,7 @@ func TestHelpMenuHasNoLicencesItem(t *testing.T) {
 	}
 }
 
-// Publish… and Unpublish… close the File menu, in their own group after
+// Publish…, Article Status… and Unpublish… close the File menu, in their own group after
 // Print…, with no accelerator, and each emits its event.
 func TestFileMenuHasPublish(t *testing.T) {
 	testApp()
@@ -697,7 +697,7 @@ func TestFileMenuHasPublish(t *testing.T) {
 	var emitted []string
 	cmds := newCommandSet()
 	addPublishItems(file, func(name string, _ ...any) { emitted = append(emitted, name) }, cmds)
-	want := []string{"Print…", "", "Publish…", "Unpublish…"}
+	want := []string{"Print…", "", "Publish…", "Article Status…", "Unpublish…"}
 	for i, label := range want {
 		it := file.ItemAt(i)
 		if it == nil {
@@ -716,7 +716,7 @@ func TestFileMenuHasPublish(t *testing.T) {
 	if file.ItemAt(len(want)) != nil {
 		t.Errorf("File has more than %d items", len(want))
 	}
-	for i, ev := range map[int]string{2: "menu:publish", 3: "menu:unpublish"} {
+	for i, ev := range map[int]string{2: "menu:publish", 3: "menu:article-status", 4: "menu:unpublish"} {
 		it := file.ItemAt(i)
 		if acc := it.GetAccelerator(); acc != "" {
 			t.Errorf("%q has accelerator %q", it.Label(), acc)
@@ -731,7 +731,7 @@ func TestFileMenuHasPublish(t *testing.T) {
 			t.Errorf("%q does not need a document", c.Label)
 		}
 	}
-	if len(commandsOf(cmds)) != 2 {
-		t.Errorf("want 2 commands, got %d", len(commandsOf(cmds)))
+	if len(commandsOf(cmds)) != 3 {
+		t.Errorf("want 3 commands, got %d", len(commandsOf(cmds)))
 	}
 }

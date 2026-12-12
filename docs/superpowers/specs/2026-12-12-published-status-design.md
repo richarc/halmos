@@ -92,7 +92,7 @@ the portal knows it. Takedowns take the error colour.
   opens through `OpenPortalURL`.
 - The versions, newest first: number, date, "Latest" or "Taken down", and
   the change note.
-- Publish Version N…, which opens the Publish dialog. Not offered when the
+- Publish New Version…, which opens the Publish dialog. Not offered when the
   whole article is taken down.
 - If the portal could not be read, why, under what the record knows.
 - Without an id it says the document is not published and offers Publish….

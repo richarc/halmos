@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strings"
 )
 
 // File → Publish…: publishing a document to Halmos Pub through the portal
@@ -36,7 +37,8 @@ type PublishMetadata struct {
 }
 
 // PublishRequest is what the frontend asks to publish. ArticleID empty is a
-// new article; otherwise a new version of it, on top of Version.
+// new article; otherwise a new version of it, on top of Version, with
+// ChangeNote for the list of versions. Fingerprint stays in the record.
 type PublishRequest struct {
 	DocPath   string            `json:"docPath"`
 	ArticleID string            `json:"articleID"`
@@ -44,6 +46,21 @@ type PublishRequest struct {
 	HTML      string            `json:"html"`
 	Images    map[string]string `json:"images"`
 	Metadata  PublishMetadata   `json:"metadata"`
+	// ChangeNote is sent only with a new version.
+	ChangeNote  string `json:"changeNote"`
+	Fingerprint string `json:"fingerprint"`
+}
+
+// PublishedRecord is what this Mac remembers of the article a document
+// carries the id of. OriginalPath is set when the document is a copy.
+type PublishedRecord struct {
+	Known        bool   `json:"known"`
+	Version      int    `json:"version"`
+	URL          string `json:"url"`
+	Status       string `json:"status"`
+	UpdatedAt    string `json:"updatedAt"`
+	Fingerprint  string `json:"fingerprint"`
+	OriginalPath string `json:"originalPath"`
 }
 
 // PublishResult is a publish's answer. Removed counts the elements and
@@ -110,6 +127,8 @@ type publishBody struct {
 	Images   map[string]string `json:"images,omitempty"`
 	Metadata PublishMetadata   `json:"metadata"`
 	Version  *int              `json:"version,omitempty"`
+	// ChangeNote, like Version, is §2's only.
+	ChangeNote string `json:"change_note,omitempty"`
 }
 
 // publishResponse is §1's and §2's answer.
@@ -204,6 +223,35 @@ func (s *PortalService) validPublish(out publishResponse, want string) bool {
 		articleURLAllowed(out.URL, s.origin()) && articleURLAllowed(out.VersionURL, s.origin())
 }
 
+// copiedFrom is the path of the document the one at docPath is a copy of,
+// or "". Another file published under this id: if it still carries the id,
+// this document is a copy of it; if not, it was renamed or moved.
+func copiedFrom(r articleRecord, docPath, articleID string) string {
+	if r.Path == "" || r.Path == docPath {
+		return ""
+	}
+	if doc, err := os.ReadFile(r.Path); err == nil && frontmatterArticleID(doc) == articleID {
+		return r.Path
+	}
+	return ""
+}
+
+// PublishedRecord answers from this Mac's record alone, with no call, so a
+// document's status shows as it opens, offline too.
+func (s *PortalService) PublishedRecord(docPath, articleID string) PublishedRecord {
+	r, ok, err := s.articles.get(articleID)
+	if err != nil {
+		log.Printf("publish: reading the article record: %v", err)
+	}
+	if !ok {
+		return PublishedRecord{}
+	}
+	return PublishedRecord{
+		Known: true, Version: r.Version, URL: r.URL, Status: r.Status, UpdatedAt: r.UpdatedAt,
+		Fingerprint: r.Fingerprint, OriginalPath: copiedFrom(r, docPath, articleID),
+	}
+}
+
 // PublishTarget answers what publishing the document at docPath, whose
 // frontmatter carries articleID, would do. A record of this Mac's answers
 // without a call; otherwise the portal is asked.
@@ -217,12 +265,8 @@ func (s *PortalService) PublishTarget(docPath, articleID string) PublishTarget {
 	}
 	if ok {
 		t := PublishTarget{Kind: "version", ArticleID: articleID, Version: r.Version, Licence: r.Licence, URL: r.URL}
-		// Another file published under this id. If it still carries the id,
-		// this document is a copy of it; if not, it was renamed or moved.
-		if r.Path != "" && r.Path != docPath {
-			if doc, err := os.ReadFile(r.Path); err == nil && frontmatterArticleID(doc) == articleID {
-				t.Kind, t.OriginalPath = "copy", r.Path
-			}
+		if orig := copiedFrom(r, docPath, articleID); orig != "" {
+			t.Kind, t.OriginalPath = "copy", orig
 		}
 		return t
 	}
@@ -250,6 +294,7 @@ func (s *PortalService) Publish(req PublishRequest) PublishResult {
 		method, path = "PUT", articlePath(req.ArticleID)
 		v := req.Version
 		body.Version = &v
+		body.ChangeNote = strings.TrimSpace(req.ChangeNote)
 	}
 	data, perr := s.auth.authedDo(context.Background(), method, path, body, portalConvertTimeout)
 	if perr != nil {
@@ -264,6 +309,7 @@ func (s *PortalService) Publish(req PublishRequest) PublishResult {
 		Path: req.DocPath, Licence: req.Metadata.Licence, Version: out.Version,
 		HTMLSHA256: hex.EncodeToString(sum[:]), URL: out.URL, VersionURL: out.VersionURL,
 		PublishedAt: out.PublishedAt, UpdatedAt: out.UpdatedAt, Status: out.Status,
+		Fingerprint: req.Fingerprint,
 	}
 	// The article is published whatever happens to the record: without it,
 	// PublishTarget asks the portal next time.
@@ -284,23 +330,26 @@ func (s *PortalService) Unpublish(articleID string) ArticleState {
 	if perr != nil {
 		return ArticleState{Error: perr}
 	}
-	if r, ok, err := s.articles.get(articleID); err != nil {
-		log.Printf("publish: reading the article record: %v", err)
-	} else if ok {
-		r.Status = st.Status
-		if err := s.articles.put(articleID, r); err != nil {
-			log.Printf("publish: writing the article record: %v", err)
-		}
-	}
+	s.recordStatus(st)
 	return st
 }
 
-// Article reads the article's state (§4). It writes nothing.
+// recordStatus keeps the status the portal gave in this Mac's record. The
+// record's version stays: it is the one last published from here, and a
+// newer one must still meet version_conflict when this document publishes.
+func (s *PortalService) recordStatus(st ArticleState) {
+	if err := s.articles.setStatus(st.ID, st.Status, st.Version); err != nil {
+		log.Printf("publish: writing the article record: %v", err)
+	}
+}
+
+// Article reads the article's state (§4) and records its status.
 func (s *PortalService) Article(articleID string) ArticleState {
 	st, perr := s.readArticle("GET", articleID)
 	if perr != nil {
 		return ArticleState{Error: perr}
 	}
+	s.recordStatus(st)
 	return st
 }
 

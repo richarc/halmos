@@ -148,6 +148,8 @@ const { PortalService, SIGNED_IN } = vi.hoisted(() => {
         status: 'published', publishedAt: 't', updatedAt: 't', version: 1, removed: 0,
       }) as Record<string, unknown>),
       Unpublish: vi.fn(async (id: string) => ({ id, url: '', status: 'unpublished', version: 1, versions: [], takedown: null }) as Record<string, unknown>),
+      PublishedRecord: vi.fn(async (_docPath: string, _id: string) =>
+        ({ known: false, version: 0, url: '', status: '', updatedAt: '', fingerprint: '', originalPath: '' }) as Record<string, unknown>),
       Article: vi.fn(async (id: string) => ({ id, url: '', status: 'published', version: 1, versions: [], takedown: null }) as Record<string, unknown>),
     },
   }
@@ -235,6 +237,7 @@ vi.mock('./lib/recoveryDraft', async (importOriginal) => ({
 }))
 
 import App from './App.svelte'
+import { articleFingerprint } from './lib/articleStatus'
 import { STARTERS, newDocumentText } from './lib/documentTemplate'
 
 // Tracked so afterEach can always unmount, even when a test body throws
@@ -3928,6 +3931,8 @@ describe('publishing', () => {
       html: '<p>Results</p>',
       images: {},
       metadata: { title: 'Tides', authors: [{ name: 'Ann Lee' }], licence: 'CC-BY-4.0', lang: 'en', references: [] },
+      changeNote: '',
+      fingerprint: articleFingerprint(DOC),
     })
     await vi.waitFor(() => expect(dialog(target, 'Publish')!.textContent).toContain('https://halmos.pub/@ann/tides'))
   })
@@ -4009,6 +4014,84 @@ describe('publishing', () => {
     listeners['menu:publish']({ data: null })
     await vi.waitFor(() => expect(target.querySelector('.toast')?.textContent).toBe("Couldn't reach halmoseditor.com."))
     expect(dialog(target, 'Publish')).toBeNull()
+  })
+
+  describe('status', () => {
+    const WITH_ID = DOC.replace('---\n#', 'halmos-article: art_old\n---\n#')
+    const record = (over: Record<string, unknown> = {}) => ({
+      known: true, version: 1, url: 'https://halmos.pub/@ann/tides', status: 'published', updatedAt: 't',
+      fingerprint: articleFingerprint(WITH_ID), originalPath: '', ...over,
+    })
+    const bar = (target: HTMLElement) => target.querySelector('.article-status')?.textContent
+
+    it('shows nothing, and asks nothing, for a document that is not published', async () => {
+      const { target } = await openPaper()
+      await new Promise((r) => setTimeout(r, 1200))
+      expect(bar(target)).toBeUndefined()
+      expect(PortalService.PublishedRecord).not.toHaveBeenCalled()
+      expect(PortalService.Article).not.toHaveBeenCalled()
+    })
+
+    it('answers from the record, then the portal, and notices an edit', async () => {
+      PortalService.PublishedRecord.mockResolvedValueOnce(record())
+      const { target } = await openPaper(WITH_ID)
+      await vi.waitFor(() => expect(bar(target)).toBe('Published version 1'))
+      expect(PortalService.Article).not.toHaveBeenCalled()
+      const view = EditorView.findFromDOM(target.querySelector('.cm-editor')!)!
+      view.dispatch({ changes: { from: view.state.doc.length, insert: 'More.' } })
+      await vi.waitFor(() => expect(bar(target)).toBe('Published version 1, edited since'))
+      view.dispatch({ changes: { from: view.state.doc.length - 5, to: view.state.doc.length } })
+      await vi.waitFor(() => expect(bar(target)).toBe('Published version 1'))
+      PortalService.Article.mockResolvedValueOnce({ id: 'art_old', url: '', status: 'taken_down', version: 1, versions: [], takedown: null })
+      await vi.waitFor(() => expect(bar(target)).toBe('Taken down'), { timeout: 3000 })
+      expect(PortalService.Article).toHaveBeenCalledTimes(1)
+    })
+
+    it('says nothing when the portal cannot be read', async () => {
+      PortalService.PublishedRecord.mockResolvedValueOnce(record())
+      PortalService.Article.mockResolvedValueOnce({ error: { status: 0, code: 'network' } })
+      const { target } = await openPaper(WITH_ID)
+      await vi.waitFor(() => expect(PortalService.Article).toHaveBeenCalled(), { timeout: 3000 })
+      expect(bar(target)).toBe('Published version 1')
+      expect(target.querySelector('.toast')).toBeNull()
+    })
+
+    it('opens from the bar and from the menu, and leads to Publish', async () => {
+      PortalService.PublishedRecord.mockResolvedValue(record())
+      try {
+        const { target } = await openPaper(WITH_ID)
+        await vi.waitFor(() => expect(bar(target)).toBe('Published version 1'))
+        target.querySelector<HTMLButtonElement>('.article-status')!.click()
+        await vi.waitFor(() => expect(dialog(target, 'Article Status')?.textContent).toContain('https://halmos.pub/@ann/tides'))
+        buttonByText(dialog(target, 'Article Status')!, 'Close')!.click()
+        flushSync()
+        expect(dialog(target, 'Article Status')).toBeNull()
+        listeners['menu:article-status']({ data: null })
+        await vi.waitFor(() => expect(dialog(target, 'Article Status')).not.toBeNull())
+        buttonByText(dialog(target, 'Article Status')!, 'Publish New Version…')!.click()
+        await vi.waitFor(() => expect(dialog(target, 'Publish')).not.toBeNull())
+        expect(dialog(target, 'Article Status')).toBeNull()
+      } finally {
+        PortalService.PublishedRecord.mockResolvedValue({ known: false, version: 0, url: '', status: '', updatedAt: '', fingerprint: '', originalPath: '' })
+      }
+    })
+
+    it('shows the status after a first publish and after unpublishing', async () => {
+      const { target } = await openPaper()
+      PortalService.PublishedRecord.mockResolvedValue(record({ fingerprint: articleFingerprint(DOC) }))
+      try {
+        await publishNow(target)
+        await vi.waitFor(() => expect(bar(target)).toBe('Published version 1'))
+        buttonByText(dialog(target, 'Publish')!, 'Close')!.click()
+        flushSync()
+        listeners['menu:unpublish']({ data: null })
+        await vi.waitFor(() => expect(dialog(target, 'Unpublish')).not.toBeNull())
+        buttonByText(dialog(target, 'Unpublish')!, 'Unpublish')!.click()
+        await vi.waitFor(() => expect(bar(target)).toBe('Unpublished'))
+      } finally {
+        PortalService.PublishedRecord.mockResolvedValue({ known: false, version: 0, url: '', status: '', updatedAt: '', fingerprint: '', originalPath: '' })
+      }
+    })
   })
 
   it('asks before unpublishing', async () => {

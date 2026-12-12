@@ -6,6 +6,7 @@ import type { ExportImage, PublishRequest } from '../../bindings/hermes/models'
 import { readArticleDetails, toMetadata, type ArticleDetails, type LicenceId } from './articleDetails'
 import { articleChecks, type Check } from './articleChecks'
 import { ARTICLE_KEY, withArticleId } from './articleIdentity'
+import { articleFingerprint } from './articleStatus'
 import { parseBib } from './bibliography'
 import type { DuplicateLabel, MissingReference } from './crossrefTargets'
 import { parseFrontmatter } from './frontmatter'
@@ -47,6 +48,8 @@ export function publishRequest(
   chosen: LicenceId | null,
   articleID: string,
   version: number,
+  /** What changed, for a new version; a new article has none. */
+  changeNote = '',
 ): PublishRequest | null {
   if (blockingProblems(p, chosen) > 0) return null
   const metadata = toMetadata(withChosenLicence(p.details, chosen))
@@ -58,6 +61,8 @@ export function publishRequest(
     html: p.built.html,
     images: p.built.images,
     metadata: { ...metadata, references: p.built.references as unknown as PublishRequest['metadata']['references'] },
+    changeNote: articleID ? changeNote.trim() : '',
+    fingerprint: articleFingerprint(p.source),
   }
 }
 

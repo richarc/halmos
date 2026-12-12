@@ -21,6 +21,7 @@ declare module "@wailsio/runtime" {
             "file:open": string;
             "menu:account": void;
             "menu:acknowledgements": void;
+            "menu:article-status": void;
             "menu:check-updates": void;
             "menu:citation-style": string;
             "menu:command-palette": void;
