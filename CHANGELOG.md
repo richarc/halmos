@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- File → Publish… puts the open document on Halmos Pub as a public article
+  that looks like the preview, with its equations, figures, charts,
+  diagrams and references. Publishing again adds a new version at the same
+  address. It needs a connected account and a handle. Images the document
+  links to on the web are downloaded and sent with the article.
+- The Publish dialog shows the title, authors, abstract, licence and
+  language the page will carry, and checks the document. Errors, such as a
+  missing title, stop Publish. Warnings, such as a citation that is not in
+  the bibliography, do not. Clicking a check goes to its line.
+- File → Unpublish… withdraws the article. Publishing again brings it back
+  at the same address.
+- New frontmatter keys: `licence`, `lang` and an author's `orcid`, used
+  only when publishing, and `halmos-article`, which Halmos writes after the
+  first publish to link the file to its article.
+- A guide to publishing, `docs/publishing.md`.
+
 ### Fixed
 
 - Security: updated DOMPurify (used by Mermaid diagrams) to 3.5.1, for
