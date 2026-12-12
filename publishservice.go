@@ -173,7 +173,8 @@ const articlePagesHost = "halmos.pub"
 // articleURLAllowed reports whether an answer's url or version_url may be
 // shown and opened: https on halmos.pub, with no port or user info. A
 // development build pointed at another portal (HALMOS_PORTAL_URL) also
-// accepts that portal's host.
+// accepts that portal's host, and pub.<host>, where a portal that splits its
+// hosts serves its articles.
 func articleURLAllowed(raw, origin string) bool {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Opaque != "" || u.Port() != "" {
@@ -186,7 +187,7 @@ func articleURLAllowed(raw, origin string) bool {
 		return false
 	}
 	o, err := url.Parse(origin)
-	return err == nil && o.Host != "" && u.Host == o.Host
+	return err == nil && o.Host != "" && (u.Host == o.Host || u.Host == "pub."+o.Host)
 }
 
 func (s *PortalService) origin() string {

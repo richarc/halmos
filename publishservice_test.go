@@ -369,6 +369,12 @@ func TestArticleURLHosts(t *testing.T) {
 		{"https://tunnel.test", "https://tunnel.test/@a/p", true},
 		{"https://tunnel.test", "https://halmos.pub/@a/p", true},
 		{"https://tunnel.test", "https://other.test/@a/p", false},
+		// A portal that serves articles from its own pub. host.
+		{"https://portal.test", "https://pub.portal.test/@a/p", true},
+		{"https://portal.test", "http://pub.portal.test/@a/p", false},
+		{"https://portal.test", "https://pub.portal.test.other.test/@a/p", false},
+		{"https://portal.test", "https://my.portal.test/@a/p", false},
+		{prod, "https://pub.www.halmoseditor.com/@a/p", false},
 	} {
 		if got := articleURLAllowed(c.url, c.origin); got != c.ok {
 			t.Errorf("articleURLAllowed(%q, %q) = %v", c.url, c.origin, got)
