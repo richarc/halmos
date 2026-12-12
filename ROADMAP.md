@@ -28,7 +28,7 @@ under the author's own handle, with its equations, figures, charts and
 reference list as the preview shows them. Was "Citations and equations
 right" until 2026-12-04; that work is in v1.4.0 and "Later" below.
 
-- [ ] **Publish an article.** A **Publish** command sends the open
+- [x] **Publish an article.** A **Publish** command sends the open
       document to the Halmos publishing site, where it becomes a public
       page under the author's profile. It needs Connect. Republishing
       updates the same address; the user can unpublish. The contract
@@ -60,8 +60,10 @@ right" until 2026-12-04; that work is in v1.4.0 and "Later" below.
       Publish… and Unpublish…, no shortcut; the article's id is written
       into the frontmatter as `halmos-article` after the first publish,
       and the document saved; a record in the app's data catches a copy
-      publishing over the original.
-- [ ] **Article details before publishing.** Title, authors and abstract
+      publishing over the original. Built and checked by hand
+      2026-12-12; images the document links to on the web are
+      downloaded and sent with the article.
+- [x] **Article details before publishing.** Title, authors and abstract
       are read from the frontmatter and shown for the author to confirm,
       with the licence the article is published under. Publishing warns
       about what would look wrong on the page: citations that do not
@@ -71,6 +73,8 @@ right" until 2026-12-04; that work is in v1.4.0 and "Later" below.
       an author's `orcid`), the licence picked when it is not; errors
       block, warnings jump to their line; charts take inline data only,
       so "a chart that does not draw" stands for the absent data file.
+      Built and checked by hand 2026-12-12; when Publish is disabled,
+      the dialog says why beside the buttons.
 - [ ] **Published status.** The editor shows that a document is
       published, its address, and whether the document has changed since
       it was last published. Each publish after the first is a new
