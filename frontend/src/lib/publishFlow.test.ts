@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { parseFrontmatter } from './frontmatter'
 import { readArticleDetails } from './articleDetails'
 import {
+  blockedReason,
   blockingProblems,
   prepareArticle,
   prepareFailure,
@@ -51,6 +52,25 @@ describe('blockingProblems', () => {
     expect(blockingProblems(p, null)).toBe(2) // no licence, one size error
     expect(blockingProblems(p, 'CC-BY-4.0')).toBe(1)
     expect(blockingProblems({ ...p, checks: [p.checks[0]] }, 'CC-BY-4.0')).toBe(0)
+  })
+})
+
+describe('blockedReason', () => {
+  const size = { kind: 'size', level: 'error', label: 'e' } as const
+  it('says what stops Publish, and nothing when nothing does', () => {
+    expect(blockedReason(null, null)).toBe('Preparing the article…')
+    expect(blockedReason(prepared(), null)).toBe('Choose a licence to publish.')
+    expect(blockedReason(prepared(), 'CC-BY-4.0')).toBe('')
+    const one = prepared(DOC, { checks: [size] })
+    expect(blockedReason(one, 'CC-BY-4.0')).toBe('Fix the error under Checks to publish.')
+    expect(blockedReason(one, null)).toBe('Choose a licence and fix the error under Checks to publish.')
+    const two = prepared(DOC, { checks: [size, size] })
+    expect(blockedReason(two, 'CC-BY-4.0')).toBe('Fix the 2 errors under Checks to publish.')
+  })
+
+  it('counts a licence the document sets wrongly as an error, not a choice to make', () => {
+    const p = prepared('---\ntitle: T\nauthor: A\nlicence: nope\n---\n')
+    expect(blockedReason(p, null)).toBe('Fix the error under Checks to publish.')
   })
 })
 

@@ -808,6 +808,9 @@ dialog::backdrop { background: var(--backdrop); }
 .publish-error .unknown-key, .publish-message { color: var(--cite-error-fg); }
 .publish-warnings summary { cursor: pointer; margin-top: 8px; }
 .publish-note { margin-bottom: 8px; }
+/* Why Publish is disabled: a line of its own above the buttons. */
+.publish-dialog .modal-buttons { flex-wrap: wrap; }
+.publish-blocked { flex: 1 0 100%; margin: 0; font-size: 13px; text-align: right; }
 .publish-result { font-size: 15px; font-weight: 600; }
 .publish-address { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 /* The alternative action (Don't Save, Discard Draft) stands apart on the

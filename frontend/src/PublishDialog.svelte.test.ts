@@ -119,6 +119,22 @@ describe('PublishDialog', () => {
     expect(button('Publish')!.disabled).toBe(false)
   })
 
+  it('says beside the buttons why Publish is disabled', () => {
+    show()
+    const reason = () => document.body.querySelector('.modal-buttons .publish-blocked')?.textContent?.trim()
+    expect(reason()).toBe('Choose a licence to publish.')
+    pick('CC-BY-4.0')
+    expect(reason()).toBeUndefined()
+    props.prepared = prepared(DOC, [{ kind: 'size', level: 'error', label: 'Too big' }])
+    flushSync()
+    expect(reason()).toBe('Fix the error under Checks to publish.')
+  })
+
+  it('does not say Nothing to fix under an error', () => {
+    show({ prepared: prepared(DOC, [{ kind: 'size', level: 'error', label: 'Too big' }]) })
+    expect(document.body.textContent).not.toContain('Nothing to fix')
+  })
+
   it('says Nothing to fix when there are no warnings', () => {
     expect(show().textContent).toContain('Nothing to fix')
   })

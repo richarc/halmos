@@ -31,6 +31,16 @@ export function blockingProblems(p: Prepared, chosen: LicenceId | null): number 
   return withChosenLicence(p.details, chosen).errors.length + p.checks.filter((c) => c.level === 'error').length
 }
 
+/** Why Publish is disabled, for beside the button; '' when it is not. */
+export function blockedReason(p: Prepared | null, chosen: LicenceId | null): string {
+  if (!p) return 'Preparing the article…'
+  const needsLicence = !p.details.licenceFromDocument && chosen === null
+  const errors = blockingProblems(p, chosen) - (needsLicence ? 1 : 0)
+  const fix = errors === 1 ? 'fix the error under Checks' : `fix the ${errors} errors under Checks`
+  if (needsLicence) return errors > 0 ? `Choose a licence and ${fix} to publish.` : 'Choose a licence to publish.'
+  return errors > 0 ? `F${fix.slice(1)} to publish.` : ''
+}
+
 /** The contract's body, or null while anything blocks it. */
 export function publishRequest(
   p: Prepared,

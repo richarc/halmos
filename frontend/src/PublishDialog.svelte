@@ -9,7 +9,7 @@
   import Dialog from './Dialog.svelte'
   import { LICENCES, type LicenceId } from './lib/articleDetails'
   import type { Check } from './lib/articleChecks'
-  import { blockingProblems, withChosenLicence, type Prepared } from './lib/publishFlow'
+  import { blockedReason, withChosenLicence, type Prepared } from './lib/publishFlow'
   import { publishMessage } from './lib/publishMessages'
 
   interface Props {
@@ -56,7 +56,8 @@
   })
 
   const details = $derived(prepared ? withChosenLicence(prepared.details, chosen) : null)
-  const blocked = $derived(prepared === null || blockingProblems(prepared, chosen) > 0)
+  const reason = $derived(blockedReason(prepared, chosen))
+  const blocked = $derived(reason !== '')
   const message = $derived(error && !prepareError ? publishMessage(error) : null)
   // The picker says itself that a licence is needed.
   const detailErrors = $derived(
@@ -255,7 +256,7 @@
         </ul>
       {/if}
       {#if warningGroups.length === 0}
-        <p class="dialog-hint">Nothing to fix</p>
+        {#if detailErrors.length === 0 && errorChecks.length === 0}<p class="dialog-hint">Nothing to fix</p>{/if}
       {:else}
         {#each warningGroups as [kind, items] (kind)}
           <details class="publish-warnings">
@@ -276,6 +277,9 @@
   {/if}
 
   {#snippet footer()}
+    {#if phase === 'details' && blocked && !prepareError && message?.offer !== 'notice'}
+      <p class="publish-blocked" role="status">{reason}</p>
+    {/if}
     {#if phase === 'sending'}
       <button class="primary" disabled>Publishing…</button>
     {:else if phase === 'done'}
