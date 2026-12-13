@@ -75,13 +75,16 @@ right" until 2026-12-04; that work is in v1.4.0 and "Later" below.
       so "a chart that does not draw" stands for the absent data file.
       Built and checked by hand 2026-12-12; when Publish is disabled,
       the dialog says why beside the buttons.
-- [ ] **Published status.** The editor shows that a document is
+- [x] **Published status.** The editor shows that a document is
       published, its address, and whether the document has changed since
       it was last published. Each publish after the first is a new
       version of the article, with an optional note on what changed;
       the editor shows which version is live, and when the site has
       taken an article or a version down, what it says about why. Added
-      2026-12-04.
+      2026-12-04. Designed 2026-12-12 (spec `2026-12-12-published-status`),
+      built and checked by hand 2026-12-13: the status bar and File →
+      Article Status…; "edited since" compares the text only, not image
+      files or the bibliography.
 - [ ] **Release v1.2.0**, once the items above are done and the site
       serves them: the editor calls what the site must already serve.
       Added 2026-12-04.
