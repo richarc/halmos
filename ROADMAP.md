@@ -98,8 +98,10 @@ right" until 2026-12-04; that work is in v1.4.0 and "Later" below.
 
 Serves: M1.3
 
-The site gains full profiles, topics, search and following; the editor's
-part is small. Was "Knowing what to cite" until 2026-12-04; that work is
+The site gains full profiles, topics, search and following. The editor
+gains its first AI features, which call an AI provider with the user's own
+API key (added 2026-12-13). Every AI result is shown before it is inserted,
+and nothing is written into the document without the user accepting it. Was "Knowing what to cite" until 2026-12-04; that work is
 in "Later" below.
 
 - [ ] **Topics at publish time.** The author picks the topics an article
@@ -107,6 +109,55 @@ in "Later" below.
 - [ ] **My articles.** Account… lists the account's published articles,
       each with its address and whether the local document has changed,
       and links to the author's profile. Added 2026-12-04.
+- [ ] **API keys for AI providers.** The user stores an API key for one or
+      more of Anthropic, OpenAI and Google Gemini, and the AI features
+      below use it. With no key, they say what is needed and open the place
+      to add one. Keys go in the system's secure store (the Keychain on the
+      Mac, as the account's sign-in does), never in the settings file, the
+      document or a log, and are sent only to their own provider, from Go
+      and not the webview. A key can be tested, replaced and removed. Open
+      at planning: where the keys are entered; which provider and model a
+      feature uses when there are several keys; how the app says what is
+      sent to the provider. Added 2026-12-13.
+- [ ] **LaTeX from a prompt.** The user describes a formula, or gives a
+      hint of one, and gets properly formed LaTeX at the cursor, shown
+      rendered before it is inserted. A result KaTeX cannot parse is never
+      inserted as if it were right. Needs "API keys for AI providers".
+      *Moved from "Later" on 2026-12-13*, where it had no release.
+- [ ] **AI help in the chart builder.** AI helps put the user's data into
+      the shape a chart needs and builds a suitable chart from it, as a
+      Vega-Lite spec that opens in the existing chart builder (`readSpec`)
+      for editing. If the builder cannot model the spec, say so instead of
+      inserting it unseen. Reshaping must not change or invent values: the
+      user sees the data before and after. Needs "API keys for AI
+      providers". To explore at planning: [A2UI](https://a2ui.org/), a
+      format in which the AI describes controls and the app draws them from
+      a fixed catalogue of its own, to show the right controls for choosing
+      the Vega-Lite elements. Compare it with having the AI fill in the
+      builder's existing controls.
+      *Was "Chart from a prompt" in "Later"; moved and widened on
+      2026-12-13.*
+- [ ] **Prompt-injection safety.** An opened document must not be able to
+      instruct the AI, or reach the stored API keys. Document text and data
+      go into a prompt strictly as data, and what comes back is treated as
+      untrusted. Prerequisite: the Content-Security-Policy item in the
+      backlog, which is settled and built as part of this one. Ships with
+      the first AI feature, not after it.
+      *Moved from "Later" on 2026-12-13.*
+- [ ] **AI-use record.** Every Halmos AI action is recorded automatically:
+      prompt, model and version, what was inserted, accepted or edited.
+      Use that is not recorded cannot be recovered later, so this ships
+      with the first AI feature.
+      - Kept beside the document in plain text (for example
+        `paper.ai.json`), not in the frontmatter, so it goes into git and
+        to co-authors with the paper. It never holds an API key.
+      - Each entry is anchored to its section and a hash of the inserted
+        text, so Halmos can tell whether that text survives, was rewritten
+        or was deleted.
+      - The user can edit the record, so it is not tamper-proof evidence,
+        and Halmos never says it is.
+      *Split from "AI-use record and disclosure statement" in "Later" on
+      2026-12-13*; the statement and the logging of other tools stay there.
 - [ ] **Release v1.3.0**, once the items above are done and the site
       serves them. Added 2026-12-04.
 
@@ -206,27 +257,18 @@ ever cites what is in the user's `.bib` file or Zotero library, or a real
 record the user finds and picks from a scholarly catalogue, so it cannot
 invent a reference.
 
-- [ ] **LaTeX from a prompt** at the cursor, shown rendered before it is
-      inserted.
-      *Moved to v1.2.0 on 2026-11-01*: the first AI feature.
-- [ ] **AI-use record and disclosure statement.** Many publishers now ask
+- [ ] **AI-use disclosure statement.** Many publishers now ask
       authors to declare generative AI use: the tool and version, what it
       was used for, and where in the paper. Authors piece this together
       from memory at submission, and the wording rules differ by journal,
       the same shape of problem as citation styles. Expanded 2026-10-24:
-      - The record covers all AI use, not only Halmos's: every Halmos AI
-        action is recorded automatically (prompt, model and version, what
-        was inserted, accepted or edited); a "Log AI use" entry covers tools
-        used elsewhere (a chat assistant for language editing, a translator,
-        a coding assistant); an optional "Was this AI-generated?" prompt
-        after a large paste, off by default.
-      - Kept beside the document in plain text (for example
-        `paper.ai.json`), not in the frontmatter, so it goes into git and
-        to co-authors with the paper.
-      - Each entry is anchored to its section and a hash of the inserted
-        text, so Halmos can tell whether that text survives, was rewritten
-        or was deleted. The statement describes the paper as submitted, not
-        every draft.
+      - Built on the AI-use record (v1.3.0), which covers Halmos's own AI
+        actions. This widens it to all AI use: a "Log AI use" entry covers
+        tools used elsewhere (a chat assistant for language editing, a
+        translator, a coding assistant); an optional "Was this
+        AI-generated?" prompt after a large paste, off by default.
+      - The statement describes the paper as submitted, not every draft,
+        from what the record says survives.
       - Disclosure styles, like citation styles: a template per journal or
         publisher policy saying what to state, in what words and where
         (methods, acknowledgements or a declaration section). Halmos drafts
@@ -235,18 +277,12 @@ invent a reference.
         covers journals with no template.
       - An optional report listing every entry (date, tool, purpose,
         section, survived or not), for a co-author, supervisor or editor.
-      - The user can edit the record, so it is not tamper-proof evidence,
-        and Halmos never says it is.
       Open: manual logging and the statement need no AI back end, so they could ship before the AI features; which publishers' policies to template
       first; whether the paste prompt helps or nags. Check each publisher's
       current policy wording before writing its template.
       *Moved to v1.2.0 on 2026-11-01*: with the first AI feature. Templates
       for universities' AI-use declarations in assignments come before
       publishers' ones.
-- [ ] **Prompt-injection safety.** An opened document must not be able to
-      instruct the AI. Prerequisite: the Content-Security-Policy item in the
-      backlog.
-      *Moved to v1.2.0 on 2026-11-01*: with the first AI feature.
 - [ ] **AI usage meter.** Added 2026-10-31. The editor shows the
       account's AI use (Account… and beside the AI commands), warns before
       it runs out, and when it has, says so and links to the account page
@@ -267,16 +303,11 @@ invent a reference.
 - [ ] **Search the PDFs in the user's Zotero library** to find where a
       source supports a claim. Decide whether the index is built locally or
       on the server; unpublished work and licensed PDFs argue for local.
-- [ ] **Chart from a prompt.** Describe the chart and the data; the result
-      is a Vega-Lite spec that opens in the existing chart builder
-      (`readSpec`) for editing. If the builder cannot model the spec, say so
-      instead of inserting it unseen.
-      *Moved to v1.4.0 on 2026-11-01*: after the citation work.
 - [ ] **Diagram from a prompt.** Describe the diagram (a flowchart, a
       sequence, a state machine, a class or entity diagram); the result is
       a ` ```mermaid ` fence, shown rendered with its source, editable,
       before it is inserted. If Mermaid cannot parse it, say so instead of
-      inserting it. Like Chart from a prompt, it writes the source the
+      inserting it. Like AI help in the chart builder (v1.3.0), it writes the source the
       editor already renders, so the diagram stays editable by hand.
       *Added 2026-11-01.*
 - [ ] **Table from pasted text** (a copied spreadsheet range, a PDF table),
