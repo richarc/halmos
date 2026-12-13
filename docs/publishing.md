@@ -5,7 +5,8 @@ The page looks like the preview. Publish again and the new text becomes a
 new version at the same address.
 
 Publish…, Article Status… and Unpublish… are at the end of the File menu
-and in the command palette. They have no keyboard shortcut.
+and in the command palette. They have no keyboard shortcut. Publish… is
+also in the toolbar.
 
 ---
 
@@ -79,6 +80,14 @@ Each choice has a link to the licence's own page.
 | All rights reserved (`all-rights-reserved`) | Readers may read it; anything more needs your permission. |
 
 A `licence:` value that is not in this list is an error.
+
+### Contents list
+
+If the document has a contents list (`toc: true`), the dialog shows
+**Include the contents list**. The article page draws an outline of its own,
+so you may not want both. Clear the box to leave the list out of the article.
+The document and its preview do not change, and Halmos remembers the choice
+for the next publish.
 
 ### Checks
 

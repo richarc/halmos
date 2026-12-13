@@ -19,6 +19,9 @@ export interface Prepared {
   docPath: string
   /** The text the build was made from, so a stale build is never sent. */
   source: string
+  /** Whether the document has a contents list, and whether this build kept it. */
+  hasContents: boolean
+  contents: boolean
 }
 
 /** The details as they will be sent once the author has picked `chosen`. */
@@ -70,6 +73,8 @@ export async function prepareArticle(input: {
   root: HTMLElement
   markdown: string
   docPath: string
+  /** Keep the document's contents list, when it has one. */
+  contents: boolean
   /** The bibliography's text, '' when there is none. */
   bibText: string
   bibliographyMissing: boolean
@@ -83,7 +88,7 @@ export async function prepareArticle(input: {
   }
 }): Promise<Prepared> {
   const { buildArticle, citedReferences, measure } = await import('./publishBuild')
-  const built = await buildArticle(input.root, input.deps)
+  const built = await buildArticle(input.root, input.deps, input.contents)
   const references = input.bibText ? citedReferences(input.markdown, parseBib(input.bibText).entries) : []
   const details = readArticleDetails(parseFrontmatter(input.markdown), null)
   const size = measure(built.html, built.images, { ...(toMetadata(details) ?? details), references })
@@ -97,7 +102,15 @@ export async function prepareArticle(input: {
     crossrefs: input.crossrefs,
     saved: input.docPath !== '',
   })
-  return { details, checks, built: { ...built, references }, docPath: input.docPath, source: input.markdown }
+  return {
+    details,
+    checks,
+    built: { ...built, references },
+    docPath: input.docPath,
+    source: input.markdown,
+    hasContents: input.root.querySelector('nav.toc') !== null,
+    contents: input.contents,
+  }
 }
 
 /**

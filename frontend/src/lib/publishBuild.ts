@@ -45,6 +45,8 @@ export async function buildArticle(
     toPng: (dataUri: string, scale?: number) => Promise<string>
     canvasToPng: (c: HTMLCanvasElement) => string
   },
+  /** False leaves out the contents list: the article page has an outline. */
+  contents = true,
 ): Promise<Omit<BuiltArticle, 'references'>> {
   const sheet = root.cloneNode(true) as HTMLElement
   cleanSheet(sheet)
@@ -52,6 +54,7 @@ export async function buildArticle(
   sheet
     .querySelectorAll('[class^="title-block"], [class*=" title-block"]')
     .forEach((el) => el.remove())
+  if (!contents) sheet.querySelectorAll('nav.toc').forEach((el) => el.remove())
   sheet.querySelectorAll('[id^="hp-"]').forEach((el) => el.removeAttribute('id'))
 
   const images: Record<string, string> = {}

@@ -403,6 +403,12 @@ export interface Settings {
      * frontend/src/lib/bodyFont.ts; menu_test.go keeps the two key lists equal.
      */
     "bodyFont": string;
+
+    /**
+     * Whether a published article keeps the document's contents list. The
+     * article page draws an outline of its own. Set in the Publish dialog.
+     */
+    "publishContents": boolean;
 }
 
 /**

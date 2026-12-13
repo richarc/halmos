@@ -12,6 +12,7 @@ const { DocumentService, SettingsService, UpdateService, listeners, recents, set
     printOrientation: 'portrait',
     syncScrolling: false,
     showOutline: false,
+    publishContents: true,
     theme: 'system',
     figureAlignment: 'centre',
     chartWidth: 'medium',
@@ -739,7 +740,7 @@ describe('toolbar', () => {
     const { target } = mountApp()
     await vi.waitFor(() => expect(target.querySelector('.editor-pane')).not.toBeNull())
     expect([...target.querySelectorAll('.toolbar button')].map((b) => b.textContent?.trim())).toEqual([
-      'Outline', 'Open…', 'Save', 'Cite…', 'Chart…', 'Table…', 'Export PDF…',
+      'Outline', 'Open…', 'Save', 'Cite…', 'Chart…', 'Table…', 'Publish…', 'Export PDF…',
     ])
     expect(target.querySelectorAll('.toolbar .toolbar-group')).toHaveLength(4)
   })
@@ -4014,6 +4015,32 @@ describe('publishing', () => {
     listeners['menu:publish']({ data: null })
     await vi.waitFor(() => expect(target.querySelector('.toast')?.textContent).toBe("Couldn't reach halmoseditor.com."))
     expect(dialog(target, 'Publish')).toBeNull()
+  })
+
+  it('opens from the toolbar', async () => {
+    const { target } = await openPaper()
+    buttonByText(target.querySelector<HTMLElement>('.toolbar')!, 'Publish…')!.click()
+    await vi.waitFor(() => expect(dialog(target, 'Publish')).not.toBeNull())
+  })
+
+  it('leaves the contents list out when asked, and remembers it', async () => {
+    const { target } = await openPaper(DOC.replace('title:', 'toc: true\ntitle:'))
+    listeners['menu:publish']({ data: null })
+    const box = () => dialog(target, 'Publish')?.querySelector<HTMLInputElement>('.publish-contents input')
+    await vi.waitFor(() => expect(box()?.checked).toBe(true))
+    box()!.click()
+    await vi.waitFor(() => expect(SettingsService.ChangeSettings).toHaveBeenCalled())
+    expect(SettingsService.ChangeSettings.mock.calls[0][1].publishContents).toBe(false)
+    const { buildArticle } = await import('./lib/publishBuild')
+    await vi.waitFor(() => expect(vi.mocked(buildArticle).mock.lastCall?.[2]).toBe(false))
+    expect(vi.mocked(buildArticle).mock.calls[0][2]).toBe(true)
+  })
+
+  it('offers no contents choice for a document without a contents list', async () => {
+    const { target } = await openPaper()
+    listeners['menu:publish']({ data: null })
+    await vi.waitFor(() => expect(dialog(target, 'Publish')!.textContent).toContain('Language'))
+    expect(dialog(target, 'Publish')!.querySelector('.publish-contents')).toBeNull()
   })
 
   describe('status', () => {

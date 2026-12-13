@@ -19,6 +19,9 @@
     /** Set when building the article failed: said instead of the details. */
     prepareError?: string
     target: PublishTarget
+    /** Keep the document's contents list; remembered between publishes. */
+    contents: boolean
+    oncontents: (keep: boolean) => void
     /** `licence` is the picker's choice; null when the document sets it.
         `changeNote` is '' for a new article. */
     onpublish: (licence: LicenceId | null, asNewArticle: boolean, changeNote: string) => Promise<PublishResult>
@@ -26,7 +29,7 @@
     onclose: () => void
   }
 
-  const { open, prepared, prepareError = '', target, onpublish, onjump, onclose }: Props = $props()
+  const { open, prepared, prepareError = '', target, contents, oncontents, onpublish, onjump, onclose }: Props = $props()
 
   let chosen = $state<LicenceId | null>(null)
   let phase = $state<'details' | 'sending' | 'done'>('details')
@@ -200,8 +203,8 @@
         <dd>
           {#each details.authors as a, i (i)}
             <div>
-              {a.name}{#if a.orcid}<span class="publish-orcid"> · ORCID {a.orcid}</span>{/if}
-              {#if a.affiliation}<span class="publish-muted"> · {a.affiliation} (Not shown on Halmos Pub yet)</span>{/if}
+              {a.name}{#if a.orcid}<span class="publish-orcid">{' '}· ORCID {a.orcid}</span>{/if}
+              {#if a.affiliation}<span class="publish-muted">{' '}· {a.affiliation} (Not shown on Halmos Pub yet)</span>{/if}
             </div>
           {:else}
             —
@@ -239,6 +242,21 @@
         </dd>
         <dt>Language</dt>
         <dd>{details.lang}{@render source('lang', details.lines.lang)}</dd>
+        {#if prepared.hasContents}
+          <dt>Contents</dt>
+          <dd>
+            <label class="publish-contents">
+              <input
+                type="checkbox"
+                checked={contents}
+                disabled={phase === 'sending'}
+                onchange={(e) => oncontents(e.currentTarget.checked)}
+              />
+              Include the contents list
+            </label>
+            <span class="dialog-hint">The article page shows an outline of its own beside the text.</span>
+          </dd>
+        {/if}
       </dl>
 
       {#if newVersion}

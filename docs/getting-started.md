@@ -108,7 +108,7 @@ file beside it.
   your browser.
 - **Divider** between them. Drag it, or focus it and use the arrow keys.
 - **Toolbar** across the top: Outline; Open…, Save; Cite…, Chart…, Table…;
-  and Export PDF… at the right. Everything on it is also in the menus.
+  and Publish… and Export PDF… at the right. Everything on it is also in the menus.
 - **Outline**, an optional column on the far left listing the document's
   headings (the toolbar's Outline button, View → Outline, or ⌘⌥O).
 

@@ -1137,6 +1137,19 @@
   let publishPrepared = $state.raw<Prepared | null>(null)
   /** Set when the last build threw; the dialog says it and offers no Publish. */
   let publishPrepareError = $state('')
+  // The Publish dialog's contents choice, kept in the settings.
+  let publishContents = $state(true)
+  async function setPublishContents(keep: boolean) {
+    publishContents = keep
+    preparePublishSoon.cancel()
+    void preparePublish()
+    try {
+      const current: Settings = await SettingsService.Settings()
+      await SettingsService.ChangeSettings(current, { ...current, publishContents: keep })
+    } catch (err) {
+      toast(`Could not save the contents choice: ${err}`)
+    }
+  }
   /** True from Publish pressed until the portal answers. */
   let publishSending = false
   let publishGeneration = 0
@@ -1230,6 +1243,7 @@
         root,
         markdown: source,
         docPath,
+        contents: publishContents,
         bibText,
         bibliographyMissing,
         unknown,
@@ -1266,7 +1280,7 @@
     // Only the build the author saw is sent. If the text changed since, the
     // new build is shown instead, and Publish is pressed again.
     let p = publishPrepared
-    const stale = !p || p.source !== content || p.docPath !== (path ?? '')
+    const stale = !p || p.source !== content || p.docPath !== (path ?? '') || p.contents !== publishContents
     if (stale) {
       await preparePublish()
       p = null
@@ -1795,6 +1809,7 @@
     figureAlign = s.figureAlignment as FigureAlignment
     paperSize = s.paperSize as PaperSize
     bodyFont = s.bodyFont
+    publishContents = s.publishContents
     orientation = s.printOrientation as PageOrientation
     applyTheme(resolveTheme(themeSetting, systemPrefersDark))
   }
@@ -2378,7 +2393,8 @@
       <button onclick={openChartBuilder}>Chart…</button>
       <button onclick={openTableBuilder}>Table…</button>
     </div>
-    <div class="toolbar-group toolbar-end" role="group" aria-label="Export">
+    <div class="toolbar-group toolbar-end" role="group" aria-label="Publish and export">
+      <button onclick={() => void openPublish()}>Publish…</button>
       <button onclick={exportPDF}>Export PDF…</button>
     </div>
   </header>
@@ -2686,6 +2702,8 @@
     prepared={publishPrepared}
     prepareError={publishPrepareError}
     target={publishTarget}
+    contents={publishContents}
+    oncontents={(keep) => void setPublishContents(keep)}
     onpublish={sendPublish}
     onjump={jumpToLine}
     onclose={closePublish}

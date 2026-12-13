@@ -34,6 +34,14 @@ describe('buildArticle', () => {
     expect(r.html).toContain('<h2>Next</h2>')
   })
 
+  it('leaves out the contents list only when asked', async () => {
+    const body = '<nav class="toc"><h2>Contents</h2><ul><li><a href="#a">A</a></li></ul></nav><h2 id="a">A</h2>'
+    const root = sheet(body)
+    expect((await buildArticle(root, deps())).html).toBe(body)
+    expect((await buildArticle(root, deps(), false)).html).toBe('<h2 id="a">A</h2>')
+    expect(root.innerHTML).toBe(body)
+  })
+
   it('cleans as Export HTML does', async () => {
     const root = sheet(
       '<p onclick="x()" style="--math-fit: 0.5">a</p><button>b</button><pre><span class="code-copy">c</span></pre><script>1</script>',

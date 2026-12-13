@@ -803,11 +803,20 @@ dialog::backdrop { background: var(--backdrop); }
 .publish-details { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0; }
 .publish-details dt { color: var(--muted); }
 .publish-details dd { margin: 0; }
+.publish-details { row-gap: 12px; }
 .publish-details .dialog-hint, .publish-source { display: block; }
+/* Where a detail is written: there to click, quieter than the detail. */
+button.link-button.publish-source { padding: 0; border: 0; font-size: 12px; color: var(--muted); }
+.publish-contents { display: flex; align-items: baseline; gap: 8px; }
 .publish-abstract { white-space: pre-line; }
 .publish-muted { color: var(--muted); }
 .publish-licences { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
 .publish-licence { display: flex; align-items: baseline; gap: 8px; }
+.publish-licence > input { flex: none; }
+.publish-licence > span { flex: 1; min-width: 0; }
+/* A column of its own at the right: the dialog's overflow-wrap would
+   otherwise let a long summary squeeze it until the word broke. */
+.publish-licence > button.link-button { flex: none; padding: 0; white-space: nowrap; font-size: 12px; color: var(--muted); }
 .publish-error .unknown-key, .publish-message { color: var(--cite-error-fg); }
 .publish-warnings summary { cursor: pointer; margin-top: 8px; }
 .publish-note { margin-bottom: 8px; }

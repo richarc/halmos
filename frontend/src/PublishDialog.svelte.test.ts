@@ -28,6 +28,8 @@ function prepared(markdown = DOC, checks: Check[] = []): Prepared {
     built: { html: '<p>x</p>', images: {}, imageResults: [], references: [] },
     docPath: '/docs/tides.md',
     source: markdown,
+    hasContents: false,
+    contents: true,
   }
 }
 
@@ -46,6 +48,8 @@ let props: {
   prepared: Prepared | null
   prepareError?: string
   target: PublishTarget
+  contents: boolean
+  oncontents: Mock<(keep: boolean) => void>
   onpublish: Mock<(licence: LicenceId | null, asNewArticle: boolean) => Promise<PublishResult>>
   onjump: Mock<(line: number) => void>
   onclose: Mock<() => void>
@@ -58,6 +62,8 @@ function show(over: Partial<typeof props> = {}) {
     open: true,
     prepared: prepared(),
     target: NEW,
+    contents: true,
+    oncontents: vi.fn(),
     onpublish: vi.fn(async () => OK),
     onjump: vi.fn(),
     onclose: vi.fn(),
@@ -85,6 +91,18 @@ afterEach(() => {
 })
 
 describe('PublishDialog', () => {
+  it('offers to leave out the contents list only when there is one', () => {
+    show()
+    expect(document.body.querySelector('.publish-contents')).toBeNull()
+    unmount(cmp!)
+    document.body.innerHTML = ''
+    show({ prepared: { ...prepared(), hasContents: true } })
+    const box = document.body.querySelector<HTMLInputElement>('.publish-contents input')!
+    expect(box.checked).toBe(true)
+    box.click()
+    expect(props.oncontents).toHaveBeenCalledWith(false)
+  })
+
   it('takes a note on what changed for a new version, and none for a first publish', async () => {
     show({ target: VERSION })
     const note = document.body.querySelector<HTMLTextAreaElement>('.publish-change-note textarea')!

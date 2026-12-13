@@ -35,6 +35,9 @@ type Settings struct {
 	// Body typeface of the document, by key. The CSS stacks live in
 	// frontend/src/lib/bodyFont.ts; menu_test.go keeps the two key lists equal.
 	BodyFont string `json:"bodyFont"`
+	// Whether a published article keeps the document's contents list. The
+	// article page draws an outline of its own. Set in the Publish dialog.
+	PublishContents bool `json:"publishContents"`
 }
 
 // bodyFonts is the View → Body Font menu, in display order.
@@ -68,6 +71,7 @@ func defaultSettings() Settings {
 		UpdateCheck:      "unasked",
 		SpellCheck:       true,
 		BodyFont:         "new-york",
+		PublishContents:  true,
 	}
 }
 
@@ -76,7 +80,7 @@ func defaultSettings() Settings {
 // so neither a hand-edited settings file nor a bad binding call can leave the
 // app holding a preference it cannot act on.
 func (s Settings) normalise() Settings {
-	// SyncScrolling, ShowOutline, AutoSave and SpellCheck need no clause:
+	// SyncScrolling, ShowOutline, AutoSave, SpellCheck and PublishContents need no clause:
 	// every value a bool can hold is valid.
 	// Only fields with a restricted set of legal values are clamped here.
 	if s.PrintOrientation != "portrait" && s.PrintOrientation != "landscape" {
