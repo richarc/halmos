@@ -62,7 +62,12 @@ right" until 2026-12-04; that work is in v1.4.0 and "Later" below.
       and the document saved; a record in the app's data catches a copy
       publishing over the original. Built and checked by hand
       2026-12-12; images the document links to on the web are
-      downloaded and sent with the article.
+      downloaded and sent with the article. Added and checked by hand
+      2026-12-13: a Publish… button in the toolbar, left of Export PDF…
+      (a plain button, not a menu: Article Status is in the status bar,
+      Unpublish stays in the File menu), and a choice in the dialog to
+      leave the contents list out of the article, since the site shows
+      an outline beside it.
 - [x] **Article details before publishing.** Title, authors and abstract
       are read from the frontmatter and shown for the author to confirm,
       with the licence the article is published under. Publishing warns
