@@ -497,6 +497,36 @@ tasks:
     cmds:
       - task: "{{.GOOS}}:run"
 
+  run:test:
+    summary: Builds a development binary and runs it against the portal's test instance
+    platforms: [darwin]
+    desc: |
+      A release or plain `build` binary is built with -tags production, which
+      compiles out HALMOS_PORTAL_URL (portalorigin_dev.go), so it would talk
+      to production whatever is set. This builds with DEV=true, refuses to
+      launch a binary without the override compiled in, and launches it with
+      HALMOS_PORTAL_URL set. PORTAL=https://<host> points it elsewhere.
+      Settings, drafts and articles.json are shared with any other copy of
+      the app; sign-in tokens are kept per origin.
+    vars:
+      PORTAL: '{{.PORTAL | default "https://test.halmoseditor.com"}}'
+    env:
+      HALMOS_PORTAL_URL: '{{.PORTAL}}'
+    cmds:
+      # Each as its own command: a variable given on the command line reaches
+      # every nested task, one passed in `vars:` stops one level down, and
+      # darwin:run's build dep would then come out as a production build.
+      - wails3 task darwin:build DEV=true
+      # The override's name is in a development binary only.
+      - |
+        strings "{{.BIN_DIR}}/{{.APP_NAME}}" | grep -q HALMOS_PORTAL_URL || {
+          echo "run:test: \"{{.BIN_DIR}}/{{.APP_NAME}}\" is a production build: it would ignore HALMOS_PORTAL_URL and talk to production."
+          exit 1
+        }
+      - 'echo "run:test: development build, portal {{.PORTAL}}"'
+      # Builds again (cached, seconds) and launches with HALMOS_PORTAL_URL set.
+      - wails3 task darwin:run DEV=true
+
   dev:
     summary: Runs the application in development mode
     cmds:
