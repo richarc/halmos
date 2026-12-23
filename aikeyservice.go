@@ -15,10 +15,13 @@ import (
 // opening the page where the provider issues them. No method returns the key;
 // the AI features read it in Go with storedKey.
 type AIKeyService struct {
-	store    aiKeyStore
-	client   *aiClient
-	settings *settingsStore
-	openURL  func(url string) error
+	// available is aiModeAvailable, the build's switch; a field so the tests
+	// cover both values in every build.
+	available bool
+	store     aiKeyStore
+	client    *aiClient
+	settings  *settingsStore
+	openURL   func(url string) error
 
 	// mu guards the check in progress, and every write to the store, so a
 	// cancel comes wholly before a save or wholly after it. gen counts
@@ -30,10 +33,11 @@ type AIKeyService struct {
 
 func NewAIKeyService(settings *settingsStore) *AIKeyService {
 	return &AIKeyService{
-		store:    newAIKeyStore(aiKeychainService),
-		client:   newAIClient(appVersion()),
-		settings: settings,
-		openURL:  func(u string) error { return application.Get().Browser.OpenURL(u) },
+		available: aiModeAvailable,
+		store:     newAIKeyStore(aiKeychainService),
+		client:    newAIClient(appVersion()),
+		settings:  settings,
+		openURL:   func(u string) error { return application.Get().Browser.OpenURL(u) },
 	}
 }
 
@@ -49,10 +53,18 @@ type AIState struct {
 	Problem string `json:"problem"`
 }
 
+// State says whether there is a key, and whose. In a build without AI mode it
+// leaves the Keychain alone.
 func (s *AIKeyService) State() AIState {
-	state := AIState{Available: aiModeAvailable, Builders: append([]string{}, aiBuilders...)}
+	state := AIState{Available: s.available, Builders: append([]string{}, aiBuilders...)}
+	if !s.available {
+		return state
+	}
 	k, ok, err := s.storedKey()
 	if err != nil {
+		// Here and below, a store's error is a status number or fixed text,
+		// never the key.
+		log.Printf("ai: reading the key: %v", err)
 		state.Problem = "keychain_read"
 		return state
 	}
@@ -109,6 +121,7 @@ func (s *AIKeyService) CheckAndSaveKey(provider, key string) string {
 		return code
 	}
 	if err := s.store.Save(aiKey{Provider: provider, Key: key}); err != nil {
+		log.Printf("ai: saving the key: %v", err)
 		return "keychain_save"
 	}
 	return ""
@@ -155,10 +168,13 @@ func (s *AIKeyService) RemoveKey() string {
 	err := s.store.Delete()
 	s.mu.Unlock()
 	if err != nil {
+		log.Printf("ai: removing the key: %v", err)
 		return "keychain_delete"
 	}
 	// Outside mu: the store's onChanged rebuilds the menu. A failure is only
-	// logged, since the key is gone and "on" without a key counts as off.
+	// logged: the key is gone, which is what was asked. The old default stays,
+	// though, and a key added later would find it: with "on", Insert opens in
+	// AI mode without the question.
 	if err := s.settings.update(func(c *Settings) { c.AIMode = "unasked" }); err != nil {
 		log.Printf("ai: resetting aiMode: %v", err)
 	}

@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount, untrack, flushSync } from 'svelte'
   import { Browser } from '@wailsio/runtime'
-  import { DocumentService, DemoService, PortalService, CommandService, StyleService, SettingsService, UpdateService } from '../bindings/hermes'
+  import { AIKeyService, DocumentService, DemoService, PortalService, CommandService, StyleService, SettingsService, UpdateService } from '../bindings/hermes'
   import type {
     Settings, Draft, UpdateResult, WelcomeInfo, AccountInfo, PortalError, ConvertRequest, ResolvedStyle, TutorialResult,
-    ArticleState, PublishedRecord, PublishResult, PublishTarget,
+    ArticleState, PublishedRecord, PublishResult, PublishTarget, AIState,
   } from '../bindings/hermes/models'
   import ConnectDialog, { type ConnectState } from './ConnectDialog.svelte'
   import PublishDialog from './PublishDialog.svelte'
@@ -86,6 +86,10 @@
   import { foldAllCodeBlocks } from './lib/foldCommands'
   import ChartBuilder from './ChartBuilder.svelte'
   import TableBuilder from './TableBuilder.svelte'
+  import AIKeyDialog from './AIKeyDialog.svelte'
+  import AIDefaultDialog from './AIDefaultDialog.svelte'
+  import AIModeDialog from './AIModeDialog.svelte'
+  import { providerName, type AIProvider } from './lib/aiKey'
   import { parsePipeTable, serializePipeTable, type PipeTable } from './lib/pipeTable'
   import Dialog from './Dialog.svelte'
   import UnknownCitations from './UnknownCitations.svelte'
@@ -660,6 +664,133 @@
     strike: toggleStrikethrough,
   }
 
+  // AI mode in the builders, with the user's own provider key: the button
+  // beside a builder's title, the key dialog, the question about the default
+  // and the app menu's AI Mode…. Go keeps the key (aikeyservice.go); this
+  // knows only whether there is one, and whose. Until State() answers, or in
+  // a build without AI mode, there is nothing to see.
+  type AIDialog =
+    | { kind: 'key'; from: 'builder' | 'menu'; provider: AIProvider; problem: string }
+    | { kind: 'default' }
+    | { kind: 'mode'; problem: string }
+  let aiState = $state.raw<AIState>({ available: false, builders: [], provider: '', hasKey: false, problem: '' })
+  let aiMode = $state<'unasked' | 'on' | 'off'>('unasked')
+  let aiDialog = $state<AIDialog | null>(null)
+  let aiOn = $state(false) // this opening of the builder
+  const aiBuilders = $derived(aiState.builders ?? [])
+
+  function setAIState(next: AIState) {
+    aiState = next
+    if (next.hasKey) return
+    aiOn = false
+    if (aiDialog?.kind === 'mode') aiDialog = null
+  }
+
+  // Read at launch and after every save, cancel and removal. The latest read
+  // wins; one that fails changes nothing.
+  let aiReads = 0
+  async function refreshAIState() {
+    const read = ++aiReads
+    try {
+      const next = await AIKeyService.State()
+      if (read === aiReads) setAIState(next)
+    } catch (err) {
+      console.warn('AIKeyService.State:', err)
+    }
+  }
+
+  /** A builder's `ai` prop: null hides its button. */
+  function aiFor(builder: 'chart' | 'table') {
+    if (!aiState.available || !aiBuilders.includes(builder)) return null
+    return { hasKey: aiState.hasKey, on: aiOn, onclick: pressAIButton }
+  }
+
+  function pressAIButton() {
+    if (aiState.hasKey) aiOn = !aiOn
+    else aiDialog = { kind: 'key', from: 'builder', provider: 'anthropic', problem: aiState.problem }
+  }
+
+  // App menu → AI Mode…. Over a builder, but over no other dialog.
+  function openAIMode() {
+    if (!aiState.available || aiDialog || otherDialogOpen) return
+    aiDialog = aiState.hasKey
+      ? { kind: 'mode', problem: '' }
+      : { kind: 'key', from: 'menu', provider: 'anthropic', problem: aiState.problem }
+  }
+
+  async function aiKeySaved() {
+    const saved = aiDialog
+    if (saved?.kind !== 'key') return
+    await refreshAIState()
+    // Closed while the state was read, by Discard or with the document.
+    if (aiDialog !== saved) return
+    const ask = aiState.hasKey && aiMode === 'unasked' && aiBuilders.length > 0
+    if (saved.from === 'builder') {
+      aiOn = aiState.hasKey
+      aiDialog = ask ? { kind: 'default' } : null
+      return
+    }
+    aiDialog = aiState.hasKey ? { kind: 'mode', problem: '' } : null
+    // The dialog's checkbox stands for the question, so it counts as answered.
+    if (ask) void setAIMode('off')
+  }
+
+  function cancelAIKey() {
+    const back = aiDialog?.kind === 'key' && aiDialog.from === 'menu' && aiState.hasKey
+    closeAIDialog()
+    if (back) aiDialog = { kind: 'mode', problem: '' }
+  }
+
+  function closeAIDialog() {
+    if (aiDialog?.kind === 'key') void cancelAICheck()
+    aiDialog = null
+  }
+
+  // Go may have saved the key just before the cancel reached it, so the state
+  // is read again once the cancel is through.
+  async function cancelAICheck() {
+    try {
+      await AIKeyService.CancelCheck()
+    } catch (err) {
+      console.warn('AIKeyService.CancelCheck:', err)
+    }
+    await refreshAIState()
+  }
+
+  function answerAIDefault(mode: 'on' | 'off') {
+    aiDialog = null
+    void setAIMode(mode)
+  }
+
+  async function setAIMode(mode: 'on' | 'off') {
+    try {
+      const current: Settings = await SettingsService.Settings()
+      await SettingsService.ChangeSettings(current, { ...current, aiMode: mode })
+      aiMode = mode
+    } catch (err) {
+      toast(`Could not save the AI mode setting: ${err}`)
+    }
+  }
+
+  async function removeAIKey() {
+    const provider = aiState.provider as AIProvider
+    let problem: string
+    try {
+      problem = await AIKeyService.RemoveKey()
+    } catch {
+      problem = 'keychain_delete'
+    }
+    if (problem) {
+      if (aiDialog?.kind === 'mode') aiDialog = { kind: 'mode', problem }
+      return
+    }
+    // Go has reset the setting too. This also closes the dialog.
+    aiMode = 'unasked'
+    setAIState({ ...aiState, provider: '', hasKey: false, problem: '' })
+    toast(`Key removed from this Mac. To cancel it, delete it at ${providerName(provider)}.`)
+    await refreshAIState()
+  }
+
   let chartOpen = $state(false)
   let chartInitial: BuilderState | null = $state(null)
   let chartTarget: { from: number; to: number; info: string } | null = null
@@ -677,14 +808,15 @@
     if (showWelcome) return
     // The unsaved-changes confirm dialog must stay the only modal on screen —
     // opening the builder on top of it would leave its buttons keyboard-
-    // reachable behind a chart modal with no focus trap.
-    if (pendingAction) return
+    // reachable behind a chart modal with no focus trap. The AI dialogs open
+    // over a builder, never under one.
+    if (pendingAction || aiDialog) return
 
     const block = editor.enclosingChartBlock()
     if (!block) {
       chartInitial = null
       chartTarget = null
-      chartOpen = true
+      showChartBuilder()
       return
     }
 
@@ -694,7 +826,7 @@
     if (block.spec.trim() === '') {
       chartInitial = null
       chartTarget = { from: block.from, to: block.to, info: block.info }
-      chartOpen = true
+      showChartBuilder()
       return
     }
 
@@ -709,6 +841,12 @@
     }
     chartInitial = result.state
     chartTarget = { from: block.from, to: block.to, info: block.info }
+    showChartBuilder()
+  }
+
+  // The default for AI mode is for Insert; Edit opens with it off.
+  function showChartBuilder() {
+    aiOn = chartInitial === null && aiMode === 'on' && aiState.hasKey
     chartOpen = true
   }
 
@@ -758,6 +896,7 @@
     const intent = builderClose
     builderClose = null
     if (!intent) return
+    closeAIDialog()
     closeChartBuilder()
     closeTableBuilder()
     pendingAction = intent
@@ -788,13 +927,13 @@
   function openTableBuilder() {
     if (tableOpen || chartOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (showWelcome) return
-    if (pendingAction) return
+    if (pendingAction || aiDialog) return
 
     const block = editor.enclosingTable()
     if (!block) {
       tableInitial = null
       tableTarget = null
-      tableOpen = true
+      showTableBuilder()
       return
     }
     // The caption is part of the range but not of the table.
@@ -808,6 +947,11 @@
     tableInitial = { ...result.table, caption: block.caption?.caption ?? '', label: block.caption?.label ?? undefined }
     tableTarget = { from: block.from, to: block.to }
     tableOriginalText = block.text
+    showTableBuilder()
+  }
+
+  function showTableBuilder() {
+    aiOn = tableInitial === null && aiMode === 'on' && aiState.hasKey
     tableOpen = true
   }
 
@@ -1810,6 +1954,7 @@
     paperSize = s.paperSize as PaperSize
     bodyFont = s.bodyFont
     publishContents = s.publishContents
+    aiMode = s.aiMode as typeof aiMode
     orientation = s.printOrientation as PageOrientation
     applyTheme(resolveTheme(themeSetting, systemPrefersDark))
   }
@@ -2121,6 +2266,7 @@
     answerOverwrite(false)
     // A builder or the New dialog left open would come back over the welcome
     // pane on the next Dock click, aimed at a document that is gone.
+    closeAIDialog()
     closeChartBuilder()
     closeTableBuilder()
     newOpen = false
@@ -2141,11 +2287,10 @@
   }
 
   // Something modal is on screen: a dialog, the New… sheet or a builder.
-  // Only ⇧⌘P consults it; the per-action guards above keep their own lists.
-  const dialogOpen = $derived(
-    chartOpen ||
-      tableOpen ||
-      newOpen ||
+  // ⇧⌘P consults dialogOpen, and AI Mode…, which opens over a builder,
+  // otherDialogOpen; the per-action guards above keep their own lists.
+  const otherDialogOpen = $derived(
+    newOpen ||
       styleFinderOpen ||
       tutorialOpen ||
       pendingAction !== null ||
@@ -2166,6 +2311,7 @@
       accountOpen ||
       portalAlert !== null,
   )
+  const dialogOpen = $derived(chartOpen || tableOpen || aiDialog !== null || otherDialogOpen)
 
   // The command palette (⇧⌘P, View → Command Palette…). It closes before
   // any other menu command runs (onMenu below), and focus goes back first —
@@ -2282,6 +2428,7 @@
         'menu:article-status': () => openArticleStatus(),
         'menu:unpublish': () => requestUnpublish(),
         'menu:account': () => void openAccount(),
+        'menu:ai-mode': openAIMode,
         'portal:pairing': (ev) => onPairing(ev.data),
         'menu:insert-chart': () => openChartBuilder(),
         'menu:insert-table': () => openTableBuilder(),
@@ -2317,6 +2464,9 @@
       (info) => (welcomeInfo = info),
       (err) => console.warn('WelcomeInfo:', err),
     )
+
+    // Not waited for either: the Keychain can take its time.
+    void refreshAIState()
 
     void (async () => {
       // allSettled, not all: these two reads are independent, and a rejection
@@ -2509,11 +2659,42 @@
       docPath={path ?? ''}
       oncommit={commitChart}
       oncancel={closeChartBuilder}
+      ai={aiFor('chart')}
     />
   {/if}
 
   {#if tableOpen}
-    <TableBuilder initial={tableInitial} oncommit={commitTable} oncancel={closeTableBuilder} />
+    <TableBuilder initial={tableInitial} oncommit={commitTable} oncancel={closeTableBuilder} ai={aiFor('table')} />
+  {/if}
+
+  <!-- After the builders, which they open over. The two that can follow a key
+       check wait while another dialog asks something, such as "Discard the
+       chart?", rather than open over it. -->
+  {#if aiDialog?.kind === 'key'}
+    <AIKeyDialog
+      title={aiState.hasKey ? 'AI mode' : 'Enable AI mode'}
+      provider={aiDialog.provider}
+      problem={aiDialog.problem}
+      onsaved={() => void aiKeySaved()}
+      oncancel={cancelAIKey}
+    />
+  {:else if aiDialog?.kind === 'default' && !otherDialogOpen}
+    <AIDefaultDialog
+      builders={aiBuilders}
+      onalways={() => answerAIDefault('on')}
+      ononce={() => answerAIDefault('off')}
+    />
+  {:else if aiDialog?.kind === 'mode' && !otherDialogOpen}
+    <AIModeDialog
+      provider={aiState.provider as AIProvider}
+      builders={aiBuilders}
+      isDefault={aiMode === 'on'}
+      problem={aiDialog.problem}
+      ondefault={(on) => void setAIMode(on ? 'on' : 'off')}
+      onreplace={(provider) => (aiDialog = { kind: 'key', from: 'menu', provider, problem: '' })}
+      onremove={() => void removeAIKey()}
+      onclose={closeAIDialog}
+    />
   {/if}
 
   <NewDocument open={newOpen} onclose={() => (newOpen = false)} oncreate={(b, c, s) => void createDocument(b, c, s)} />

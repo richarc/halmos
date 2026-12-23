@@ -233,7 +233,7 @@ func TestBodyFontMenuValuesMatchFrontend(t *testing.T) {
 func TestAppMenuHasAccountAfterAbout(t *testing.T) {
 	testApp()
 	menu := application.NewMenu()
-	addAppMenu(menu, "Halmos Editor", func() {}, newCommandSet())
+	addAppMenu(menu, "Halmos Editor", func() {}, nil, newCommandSet())
 	app := menu.ItemAt(0).GetSubmenu()
 	if app == nil {
 		t.Fatal("no app submenu")
@@ -246,6 +246,30 @@ func TestAppMenuHasAccountAfterAbout(t *testing.T) {
 	}
 	if menu.FindByRole(application.Quit) == nil {
 		t.Error("the hand-built app menu must keep Quit, which registerQuit lists in the palette")
+	}
+}
+
+// AI Mode… follows Account… and is a command, in a build that has AI mode;
+// any other build has neither.
+func TestAppMenuHasAIModeOnlyWhenAvailable(t *testing.T) {
+	testApp()
+	const id = "Halmos Editor › AI Mode…"
+	for _, available := range []bool{true, false} {
+		opened := 0
+		menu := application.NewMenu()
+		cmds := newCommandSet()
+		addAppMenu(menu, "Halmos Editor", func() {}, aiModeAction(available, func() { opened++ }), cmds)
+		if got := menu.ItemAt(0).GetSubmenu().ItemAt(2).Label() == "AI Mode…"; got != available {
+			t.Errorf("available %v: AI Mode… after Account… is %v", available, got)
+		}
+		if got := menu.FindByLabel("AI Mode…") != nil; got != available {
+			t.Errorf("available %v: AI Mode… in the menu is %v", available, got)
+		}
+		r := &commandRegistry{}
+		r.replace(cmds)
+		if ran := r.run(id); ran != available || (opened == 1) != available {
+			t.Errorf("available %v: the command ran %v, opened %d times", available, ran, opened)
+		}
 	}
 }
 
@@ -607,7 +631,7 @@ func TestAccountAndPandocExportInEveryBuild(t *testing.T) {
 	testApp()
 	menu := application.NewMenu()
 	cmds := newCommandSet()
-	addAppMenu(menu, "Halmos Editor", func() {}, cmds)
+	addAppMenu(menu, "Halmos Editor", func() {}, nil, cmds)
 	addExportMenu(menu, func(string, ...any) {}, cmds)
 	var labels []string
 	for _, c := range commandsOf(cmds) {

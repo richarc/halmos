@@ -43,7 +43,10 @@ func installMenu(app *application.App, win *application.WebviewWindow, docs *Doc
 	addAppMenu(menu, appName, func() {
 		showWindow(win)
 		app.Event.Emit("menu:account")
-	}, cmds)
+	}, aiModeAction(aiModeAvailable, func() {
+		showWindow(win)
+		app.Event.Emit("menu:ai-mode")
+	}), cmds)
 
 	// Menu events that act on the open document. Closing hides the window
 	// rather than quitting (#17), so these are dropped while it is hidden:
@@ -579,13 +582,17 @@ func showWindow(win *application.WebviewWindow) {
 }
 
 // addAppMenu builds the application menu by hand, in the order of Wails' own
-// AppMenu role (roles.go, NewAppMenu), with Account… after About: the role
-// is a fixed block that takes no items of its own. Quit is still a role
-// item, which installMenu lists in the palette (registerQuit).
-func addAppMenu(menu *application.Menu, name string, onAccount func(), cmds *commandSet) {
+// AppMenu role (roles.go, NewAppMenu), with Account… and AI Mode… after
+// About: the role is a fixed block that takes no items of its own. A nil
+// onAIMode adds no AI Mode…. Quit is still a role item, which installMenu
+// lists in the palette (registerQuit).
+func addAppMenu(menu *application.Menu, name string, onAccount, onAIMode func(), cmds *commandSet) {
 	appMenu := menu.AddSubmenu(name)
 	appMenu.AddRole(application.About)
 	cmds.item(appMenu.Add("Account…"), []string{name}, onAccount, commandOpts{})
+	if onAIMode != nil {
+		cmds.item(appMenu.Add("AI Mode…"), []string{name}, onAIMode, commandOpts{})
+	}
 	appMenu.AddSeparator()
 	appMenu.AddRole(application.ServicesMenu)
 	appMenu.AddSeparator()
@@ -594,6 +601,14 @@ func addAppMenu(menu *application.Menu, name string, onAccount func(), cmds *com
 	appMenu.AddRole(application.UnHide)
 	appMenu.AddSeparator()
 	appMenu.AddRole(application.Quit)
+}
+
+// aiModeAction is what AI Mode… does, or nil in a build without AI mode.
+func aiModeAction(available bool, open func()) func() {
+	if !available {
+		return nil
+	}
+	return open
 }
 
 // addExportMenu adds the top-level Export menu after File. Every item goes

@@ -55,6 +55,10 @@ export function RemoveKey(): $CancellablePromise<string> {
     return $Call.ByID(3547538227);
 }
 
+/**
+ * State says whether there is a key, and whose. In a build without AI mode it
+ * leaves the Keychain alone.
+ */
 export function State(): $CancellablePromise<$models.AIState> {
     return $Call.ByID(2765179225);
 }

@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -22,11 +24,13 @@ type memoryAIKeyStore struct {
 	mu                             sync.Mutex
 	item                           *aiKey
 	failLoad, failSave, failDelete bool
+	loads                          int
 }
 
 func (m *memoryAIKeyStore) Load() (aiKey, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.loads++
 	if m.failLoad {
 		return aiKey{}, false, errors.New("load refused")
 	}
@@ -71,9 +75,10 @@ func newTestAIKeyService(t *testing.T, store aiKeyStore, handler http.HandlerFun
 	t.Cleanup(srv.Close)
 	opened := &[]string{}
 	return &AIKeyService{
-		store:    store,
-		client:   testAIClient(t, srv.URL),
-		settings: newSettingsStore(filepath.Join(t.TempDir(), "settings.json")),
+		available: true, // in every build, so the tests run the same in each
+		store:     store,
+		client:    testAIClient(t, srv.URL),
+		settings:  newSettingsStore(filepath.Join(t.TempDir(), "settings.json")),
 		openURL: func(u string) error {
 			*opened = append(*opened, u)
 			return nil
@@ -257,7 +262,7 @@ func TestStateNeverCarriesTheKey(t *testing.T) {
 	store := &memoryAIKeyStore{item: &aiKey{"openai", "made-up-secret"}}
 	s, _ := newTestAIKeyService(t, store, answer(200))
 	got := s.State()
-	if !got.HasKey || got.Provider != "openai" || got.Problem != "" || got.Available != aiModeAvailable {
+	if !got.HasKey || got.Provider != "openai" || got.Problem != "" || !got.Available {
 		t.Errorf("got %+v", got)
 	}
 	data, err := json.Marshal(got)
@@ -284,6 +289,49 @@ func TestStateNeverCarriesTheKey(t *testing.T) {
 	store.failLoad = true
 	if got := s.State(); got.HasKey || got.Provider != "" || got.Problem != "keychain_read" {
 		t.Errorf("unreadable: got %+v", got)
+	}
+}
+
+// A build that hides AI mode never touches the Keychain for it.
+func TestStateReadsNothingWhenUnavailable(t *testing.T) {
+	store := &memoryAIKeyStore{item: &aiKey{"openai", "made-up-secret"}}
+	s, _ := newTestAIKeyService(t, store, answer(200))
+	s.available = false
+	got := s.State()
+	if got.Available || got.HasKey || got.Provider != "" || got.Problem != "" || got.Builders == nil {
+		t.Errorf("got %+v", got)
+	}
+	if store.loads != 0 {
+		t.Errorf("the store was read %d times", store.loads)
+	}
+	s.available = true
+	if got := s.State(); !got.HasKey || store.loads != 1 {
+		t.Errorf("available: got %+v after %d reads", got, store.loads)
+	}
+	if s := NewAIKeyService(s.settings); s.available != aiModeAvailable {
+		t.Errorf("the app's service has available %v, the build %v", s.available, aiModeAvailable)
+	}
+}
+
+// A user's report needs the Keychain's status number; it never needs the key.
+func TestKeychainFailuresAreLoggedWithoutTheKey(t *testing.T) {
+	var logged bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&logged)
+	defer log.SetOutput(previous)
+
+	store := &memoryAIKeyStore{item: &aiKey{"openai", "made-up-secret"}, failLoad: true, failSave: true, failDelete: true}
+	s, _ := newTestAIKeyService(t, store, answer(200))
+	s.State()
+	s.CheckAndSaveKey("openai", "made-up-secret")
+	s.RemoveKey()
+	for _, want := range []string{"load refused", "save refused", "delete refused"} {
+		if strings.Count(logged.String(), want) != 1 {
+			t.Errorf("%q is not in the log once: %s", want, logged.String())
+		}
+	}
+	if strings.Contains(logged.String(), "made-up-secret") {
+		t.Errorf("the log carries the key: %s", logged.String())
 	}
 }
 
