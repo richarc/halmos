@@ -776,6 +776,12 @@ dialog::backdrop { background: var(--backdrop); }
 }
 .dialog-head .dialog-title { margin: 0; }
 .dialog-head button[aria-pressed="true"] { background: var(--border); }
+/* The AI key dialog: a label over its field, 12px between fields. */
+.ai-field { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; }
+.ai-field label { color: var(--muted); }
+.ai-field input[aria-invalid="true"] { border-color: var(--cite-error-fg); }
+.ai-field .field-error { color: var(--cite-error-fg); }
+button.link-button.ai-link { align-self: flex-start; padding: 0; border: 0; font-size: 12px; color: var(--accent); }
 /* Connect to Halmos: the code to compare with the browser's. */
 .connect-code {
   margin: 16px 0;
