@@ -2,6 +2,7 @@
 <script lang="ts">
   import { flushSync, untrack } from 'svelte'
   import Dialog from './Dialog.svelte'
+  import AIModeButton from './AIModeButton.svelte'
   import { parseDelimited } from './lib/dataTable'
   import type { Alignment, PipeTable } from './lib/pipeTable'
 
@@ -10,9 +11,11 @@
     initial: PipeTable | null
     oncommit: (table: PipeTable) => void
     oncancel: () => void
+    /** The AI mode button beside the title; null shows none. */
+    ai?: { hasKey: boolean; on: boolean; onclick: () => void } | null
   }
 
-  const { initial, oncommit, oncancel }: Props = $props()
+  const { initial, oncommit, oncancel, ai = null }: Props = $props()
 
   // Read once at mount, as ChartBuilder does: the modal is recreated on each
   // open, never updated, so nothing here reacts to a later `initial`.
@@ -150,7 +153,11 @@
   })
 </script>
 
-<Dialog open label={title} {title} class="table-builder" onclose={oncancel}>
+{#snippet aiButton()}
+  {#if ai}<AIModeButton {...ai} />{/if}
+{/snippet}
+
+<Dialog open label={title} {title} class="table-builder" onclose={oncancel} titleAction={ai ? aiButton : undefined}>
   <div class="table-caption">
     <label for="table-caption">Caption</label>
     <input id="table-caption" data-field="caption" bind:value={caption}

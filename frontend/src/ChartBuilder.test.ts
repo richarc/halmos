@@ -1018,3 +1018,83 @@ describe('chart builder design', () => {
     cleanup()
   })
 })
+
+describe('ChartBuilder AI mode button', () => {
+  function mountWith(ai?: { hasKey: boolean; on: boolean }) {
+    const target = document.createElement('div')
+    document.body.appendChild(target)
+    const onclick = vi.fn()
+    const oncommit = vi.fn()
+    const oncancel = vi.fn()
+    const cmp = mount(ChartBuilder, {
+      target,
+      props: { initial: null, oncommit, oncancel, ...(ai ? { ai: { ...ai, onclick } } : {}) },
+    })
+    flushSync()
+    return {
+      target,
+      onclick,
+      oncommit,
+      oncancel,
+      button: () => target.querySelector<HTMLButtonElement>('.dialog-head button'),
+      cleanup: () => {
+        unmount(cmp)
+        target.remove()
+      },
+    }
+  }
+
+  it('has none without ai', () => {
+    const { target, cleanup } = mountWith()
+    expect(target.querySelector('.dialog-head')).toBeNull()
+    expect([...target.querySelectorAll('button')].some((b) => b.textContent?.includes('AI Mode'))).toBe(false)
+    cleanup()
+  })
+
+  it('offers to enable AI mode without a key, and is no toggle', () => {
+    const d = mountWith({ hasKey: false, on: false })
+    expect(d.button()!.textContent?.trim()).toBe('Enable AI Mode…')
+    expect(d.button()!.hasAttribute('aria-pressed')).toBe(false)
+    expect(d.button()!.type).toBe('button')
+    expect(d.button()!.classList.contains('primary')).toBe(false)
+    d.cleanup()
+  })
+
+  it.each([true, false])('is a toggle with a key, pressed: %s', (on) => {
+    const d = mountWith({ hasKey: true, on })
+    expect(d.button()!.textContent?.trim()).toBe('AI Mode')
+    expect(d.button()!.getAttribute('aria-pressed')).toBe(String(on))
+    d.cleanup()
+  })
+
+  it('calls onclick once and commits nothing', () => {
+    const d = mountWith({ hasKey: true, on: false })
+    d.button()!.click()
+    flushSync()
+    expect(d.onclick).toHaveBeenCalledTimes(1)
+    expect(d.oncommit).not.toHaveBeenCalled()
+    expect(d.oncancel).not.toHaveBeenCalled()
+    d.cleanup()
+  })
+
+  // jsdom has no showModal. This stand-in does what the browser's does to
+  // focus, taking the first focusable descendant, which here is the AI button;
+  // the builder has to take it back.
+  it.each([false, true])('opens with focus on its own field, not the button (key: %s)', (hasKey) => {
+    const original = HTMLDialogElement.prototype.showModal
+    let taken: Element | null = null
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      this.setAttribute('open', '')
+      this.querySelector<HTMLElement>('button:not(:disabled), input, select, textarea')?.focus()
+      taken = document.activeElement
+    }
+    try {
+      const d = mountWith({ hasKey, on: false })
+      expect(taken).toBe(d.button())
+      expect(document.activeElement).toBe(d.target.querySelector('#chart-paste'))
+      d.cleanup()
+    } finally {
+      HTMLDialogElement.prototype.showModal = original
+    }
+  })
+})

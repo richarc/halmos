@@ -17,6 +17,7 @@
   import { AGGREGATE_LABELS, CHART_TYPE_LABELS, EXTENT_LABELS, FIELD_TYPE_LABELS } from './lib/chartLabels'
   import { DocumentService } from '../bindings/hermes'
   import Dialog from './Dialog.svelte'
+  import AIModeButton from './AIModeButton.svelte'
 
   interface Props {
     initial: BuilderState | null
@@ -24,9 +25,11 @@
     docPath?: string
     oncommit: (spec: string) => void
     oncancel: () => void
+    /** The AI mode button beside the title; null shows none. */
+    ai?: { hasKey: boolean; on: boolean; onclick: () => void } | null
   }
 
-  const { initial, docPath = '', oncommit, oncancel }: Props = $props()
+  const { initial, docPath = '', oncommit, oncancel, ai = null }: Props = $props()
 
   // Above this many rows the document gets unwieldy, but aggregation makes a
   // large raw table a legitimate input — so this warns and does not block.
@@ -407,7 +410,11 @@
   })
 </script>
 
-<Dialog open label={title} {title} class="chart-builder" onclose={oncancel}>
+{#snippet aiButton()}
+  {#if ai}<AIModeButton {...ai} />{/if}
+{/snippet}
+
+<Dialog open label={title} {title} class="chart-builder" onclose={oncancel} titleAction={ai ? aiButton : undefined}>
   <!-- One wrapper whether or not there is data yet: the layout switches by
        class, so the paste box is never re-mounted and keeps focus while the
        author is still typing into it. -->

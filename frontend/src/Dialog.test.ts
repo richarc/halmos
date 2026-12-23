@@ -62,6 +62,31 @@ describe('Dialog', () => {
     d.cleanup()
   })
 
+  // One optional button at the right of the title, after it in tab order.
+  it('holds the title and then the title action in .dialog-head', () => {
+    const titleAction = createRawSnippet(() => ({ render: () => '<button type="button">Act</button>' }))
+    const target = document.createElement('div')
+    document.body.appendChild(target)
+    const cmp = mount(Dialog, {
+      target,
+      props: { open: true, label: 'Test dialog', title: 'Titled', titleAction, onclose: vi.fn(), children: body },
+    })
+    flushSync()
+    const head = target.querySelector('.dialog-body > .dialog-head')!
+    expect(head).toBe(target.querySelector('.dialog-body')!.firstElementChild)
+    expect([...head.children].map((e) => e.tagName)).toEqual(['H2', 'BUTTON'])
+    expect(head.firstElementChild!.className).toBe('dialog-title')
+    unmount(cmp)
+    target.remove()
+  })
+
+  it('adds no .dialog-head without a title action', () => {
+    const d = mountTitled('Unsaved changes')
+    expect(d.target.querySelector('.dialog-head')).toBeNull()
+    expect(d.target.querySelector('.dialog-body')!.firstElementChild!.matches('h2.dialog-title')).toBe(true)
+    d.cleanup()
+  })
+
   it('mounts without throwing where showModal is absent', () => {
     // jsdom 30 implements <dialog> as an element but not showModal/close. An
     // unguarded call throws and takes out every suite that mounts a dialog,
