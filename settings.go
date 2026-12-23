@@ -38,6 +38,9 @@ type Settings struct {
 	// Whether a published article keeps the document's contents list. The
 	// article page draws an outline of its own. Set in the Publish dialog.
 	PublishContents bool `json:"publishContents"`
+	// AI mode: "unasked" until the question has been put, then "on" or
+	// "off". "on" with no stored key counts as off. See aikeystore.go.
+	AIMode string `json:"aiMode"`
 }
 
 // bodyFonts is the View → Body Font menu, in display order.
@@ -72,6 +75,7 @@ func defaultSettings() Settings {
 		SpellCheck:       true,
 		BodyFont:         "new-york",
 		PublishContents:  true,
+		AIMode:           "unasked",
 	}
 }
 
@@ -105,6 +109,9 @@ func (s Settings) normalise() Settings {
 	}
 	if s.UpdateCheck != "unasked" && s.UpdateCheck != "on" && s.UpdateCheck != "off" {
 		s.UpdateCheck = defaultSettings().UpdateCheck
+	}
+	if s.AIMode != "unasked" && s.AIMode != "on" && s.AIMode != "off" {
+		s.AIMode = defaultSettings().AIMode
 	}
 	return s
 }
