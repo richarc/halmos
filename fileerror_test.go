@@ -104,7 +104,7 @@ func TestEveryServiceCarriesTheErrorMarshaller(t *testing.T) {
 	if strings.Contains(string(src), "application.NewService(") {
 		t.Error("main.go registers a service without serviceOptions")
 	}
-	if n := strings.Count(string(src), ", serviceOptions)"); n < 8 {
-		t.Errorf("%d services carry serviceOptions, want all 8", n)
+	if n := strings.Count(string(src), ", serviceOptions)"); n < 9 {
+		t.Errorf("%d services carry serviceOptions, want all 9", n)
 	}
 }

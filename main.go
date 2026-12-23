@@ -84,6 +84,8 @@ func main() {
 	// the library of those installed (styleservice.go).
 	styles := NewStyleService(filepath.Dir(recentsPath))
 	tutorial := NewTutorialService(filepath.Dir(recentsPath))
+	// The user's own AI provider key, kept in the Keychain (aikeyservice.go).
+	aiKeys := NewAIKeyService(docs.settings)
 
 	// Create a new Wails application by providing the necessary options.
 	// Variables 'Name' and 'Description' are for application metadata.
@@ -97,7 +99,7 @@ func main() {
 	app := application.New(application.Options{
 		Name:        "Halmos Editor",
 		Description: "Academic markdown editor",
-		Services:    []application.Service{application.NewServiceWithOptions(docs, serviceOptions), application.NewServiceWithOptions(settings, serviceOptions), application.NewServiceWithOptions(updates, serviceOptions), application.NewServiceWithOptions(demo, serviceOptions), application.NewServiceWithOptions(portal, serviceOptions), application.NewServiceWithOptions(palette, serviceOptions), application.NewServiceWithOptions(styles, serviceOptions), application.NewServiceWithOptions(tutorial, serviceOptions)},
+		Services:    []application.Service{application.NewServiceWithOptions(docs, serviceOptions), application.NewServiceWithOptions(settings, serviceOptions), application.NewServiceWithOptions(updates, serviceOptions), application.NewServiceWithOptions(demo, serviceOptions), application.NewServiceWithOptions(portal, serviceOptions), application.NewServiceWithOptions(palette, serviceOptions), application.NewServiceWithOptions(styles, serviceOptions), application.NewServiceWithOptions(tutorial, serviceOptions), application.NewServiceWithOptions(aiKeys, serviceOptions)},
 		// The Dock's Quit, logout and restart go straight to
 		// applicationShouldTerminate, never through the ⌘Q handler in
 		// menu.go. A dirty document gets the same confirm, shown first
