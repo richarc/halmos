@@ -145,6 +145,14 @@ describe('style.css palette contract', () => {
 
   // The toast had no size of its own (the browser's 16px) and sat on top of
   // the status bar and its unknown-citations link.
+  // The toast is a popover, which the browser centres and gives a border.
+  it("undoes the browser's own popover style on the toast", () => {
+    const rule = stripComments(CSS).match(/\n\.toast \{[^}]*\}/)![0]
+    for (const reset of ['top: auto', 'left: auto', 'margin: 0', 'border: 0', 'overflow: visible']) {
+      expect(rule).toContain(reset)
+    }
+  })
+
   it('gives the toast its own text size and keeps it above the status bar', () => {
     const rule = stripComments(CSS).match(/\n\.toast \{[^}]*\}/)![0]
     for (const decl of ['font-size: 13px', 'max-width: 360px', 'overflow-wrap: anywhere', 'bottom: 40px']) {

@@ -5015,6 +5015,224 @@ describe('AI mode', () => {
     expect(open(target)).toEqual(['Insert chart', 'Use AI mode by default?'])
   })
 
+  // Publish… is not modal: the builders open while it is up, so the question
+  // has to come too, or it would wait, unseen, and keep the builders shut.
+  it.each([
+    ['menu:insert-chart', 'Insert chart'],
+    ['menu:insert-table', 'Insert table'],
+  ])('%s: asks about the default with the Publish dialog open', async (event, title) => {
+    const target = await start()
+    send('menu:publish')
+    await vi.waitFor(() => expect(open(target)).toEqual(['Publish']))
+    send('menu:ai-mode')
+    expect(open(target)).toEqual(['Publish'])
+    send(event)
+    press(dialog(target, title), 'Enable AI Mode…')
+    await saveKey(target)
+    expect(open(target)).toContain('Use AI mode by default?')
+    press(target, 'Always Use AI Mode')
+    await settled()
+    expect(savedModes()).toEqual(['on'])
+    expect(button(dialog(target, title))).toEqual(['AI Mode', 'true'])
+    esc(dialog(target, title))
+    expect(open(target)).toEqual(['Publish'])
+    send(event)
+    expect(open(target)).toContain(title)
+  })
+
+  /** Holds the next call of a mock until `answer` is called. */
+  function hold<T>(mock: { mockImplementationOnce: (fn: () => Promise<T>) => unknown }) {
+    let answer!: (value: T) => void
+    let fail!: (err: Error) => void
+    const held = new Promise<T>((resolve, reject) => {
+      answer = resolve
+      fail = reject
+    })
+    mock.mockImplementationOnce(() => held)
+    return { answer, fail }
+  }
+
+  // The launch reads can end after the first builder is open, in either order.
+  it.each([
+    ['the key', ['settings', 'state']],
+    ['the settings', ['state', 'settings']],
+  ])('applies the default to an open Insert when %s is read last', async (_last, order) => {
+    withKey()
+    const late = {
+      state: hold(AIKeyService.State),
+      settings: hold(SettingsService.Settings),
+    }
+    const target = await start()
+    send('menu:insert-chart')
+    const read = async (which: string) => {
+      if (which === 'state') late.state.answer({ ...go })
+      else late.settings.answer({ ...DEFAULT_SETTINGS, aiMode: 'on' })
+      await settled()
+    }
+    await read(order[0])
+    expect(button(chart(target))).not.toEqual(['AI Mode', 'true'])
+    await read(order[1])
+    expect(button(chart(target))).toEqual(['AI Mode', 'true'])
+  })
+
+  it('a late default does not undo the button, nor reach Edit', async () => {
+    withKey()
+    const settle = async () => {
+      late.answer({ ...DEFAULT_SETTINGS, aiMode: 'on' })
+      await settled()
+    }
+    let late = hold(SettingsService.Settings)
+    const target = await start()
+    send('menu:insert-chart')
+    press(chart(target), 'AI Mode')
+    press(chart(target), 'AI Mode')
+    await settle()
+    expect(button(chart(target))).toEqual(['AI Mode', 'false'])
+    unmount(mounted!)
+    mounted = undefined
+    document.body.innerHTML = ''
+
+    late = hold(SettingsService.Settings)
+    const edited = await start(CHART)
+    const view = EditorView.findFromDOM(edited.querySelector('.cm-editor')!)!
+    view.dispatch({ selection: { anchor: CHART.indexOf('"mark"') } })
+    send('menu:insert-chart')
+    await settle()
+    expect(chart(edited).getAttribute('aria-label')).toBe('Edit chart')
+    expect(button(chart(edited))).toEqual(['AI Mode', 'false'])
+  })
+
+  it('a default changed over a builder leaves this opening alone', async () => {
+    withKey()
+    const target = await start(PROSE, 'off')
+    send('menu:insert-chart')
+    send('menu:ai-mode')
+    target.querySelector<HTMLInputElement>('.ai-check input')!.click()
+    await settled()
+    send('settings:changed')
+    await settled()
+    press(target, 'Done')
+    expect(button(chart(target))).toEqual(['AI Mode', 'false'])
+  })
+
+  it('says that a removal failed when the dialog has gone', async () => {
+    withKey()
+    const target = await start()
+    send('menu:ai-mode')
+    const removal = hold(AIKeyService.RemoveKey)
+    press(target, 'Remove Key')
+    press(target, 'Done')
+    removal.answer('keychain_delete')
+    await settled()
+    expect(open(target)).toEqual([])
+    expect(target.querySelector('.toast')?.textContent).toBe('Could not remove the key from the Keychain.')
+  })
+
+  it.each(['builder', 'menu'])('asks again when a key just saved cannot be read, from the %s', async (from) => {
+    const target = await start()
+    if (from === 'builder') {
+      send('menu:insert-chart')
+      press(chart(target), 'Enable AI Mode…')
+    } else send('menu:ai-mode')
+    AIKeyService.State.mockImplementationOnce(async () => ({ ...go, provider: '', hasKey: false, problem: 'keychain_read' }))
+    const list = provider(target, '#ai-provider')
+    list.value = 'openai'
+    list.dispatchEvent(new Event('change', { bubbles: true }))
+    await saveKey(target)
+    expect(keyDialog(target)!.textContent).toContain('Could not read the key from the Keychain. Enter it again.')
+    expect(provider(target, '#ai-provider').value).toBe('openai')
+    // It is a fresh dialog, and works.
+    await saveKey(target)
+    expect(keyDialog(target)).toBeNull()
+    expect(open(target)).toContain(from === 'builder' ? 'Use AI mode by default?' : 'AI mode')
+  })
+
+  // Go has said the key is saved; not hearing the state changes nothing.
+  it('takes a saved key as stored when the state cannot be read', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const target = await start()
+    send('menu:insert-chart')
+    press(chart(target), 'Enable AI Mode…')
+    AIKeyService.State.mockImplementationOnce(async () => {
+      throw new Error('no answer')
+    })
+    await saveKey(target)
+    press(target, 'Just This Time')
+    expect(button(chart(target))).toEqual(['AI Mode', 'true'])
+    expect(warn).toHaveBeenCalledWith('AIKeyService.State:', expect.any(Error))
+    warn.mockRestore()
+  })
+
+  it('ignores a read that ends after a later one', async () => {
+    const target = await start()
+    send('menu:insert-chart')
+    press(chart(target), 'Enable AI Mode…')
+    const early = hold(AIKeyService.State)
+    const before = { ...go }
+    press(keyDialog(target)!, 'Cancel')
+    await settled()
+    press(chart(target), 'Enable AI Mode…')
+    await saveKey(target)
+    press(target, 'Just This Time')
+    expect(button(chart(target))).toEqual(['AI Mode', 'true'])
+    early.answer(before)
+    await settled()
+    expect(button(chart(target))).toEqual(['AI Mode', 'true'])
+  })
+
+  // jsdom has no popovers, nor a top layer: what can be checked is that each
+  // toast is raised, after the dialogs that were open before it.
+  describe('messages over a dialog', () => {
+    const calls: string[] = []
+    beforeEach(() => {
+      calls.length = 0
+      const record = (name: string) =>
+        function (this: HTMLElement) {
+          calls.push(`${name} ${this.className}: ${this.textContent}`)
+        }
+      Object.assign(HTMLElement.prototype, { showPopover: record('show'), hidePopover: record('hide') })
+    })
+    afterEach(() => {
+      Reflect.deleteProperty(HTMLElement.prototype, 'showPopover')
+      Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover')
+    })
+    const shown = () => calls.filter((c) => c.startsWith('show'))
+
+    it('raises a toast over a builder, and the same one again', async () => {
+      withKey()
+      const target = await start()
+      send('menu:insert-chart')
+      send('menu:ai-mode')
+      SettingsService.ChangeSettings.mockRejectedValueOnce(new Error('disk full')).mockRejectedValueOnce(new Error('disk full'))
+      const box = target.querySelector<HTMLInputElement>('.ai-check input')!
+      const message = 'show toast: Could not save the AI mode setting: Error: disk full'
+      box.click()
+      await settled()
+      expect(target.querySelector('.toast')!.getAttribute('popover')).toBe('manual')
+      expect(target.querySelector('.toast')!.getAttribute('role')).toBe('status')
+      expect(shown()).toEqual([message])
+      box.click()
+      await settled()
+      expect(shown()).toEqual([message, message])
+      // Hidden first: showing one that is already up would not move it.
+      expect(calls.at(-2)).toMatch(/^hide/)
+      press(target, 'Remove Key')
+      await settled()
+      expect(shown().at(-1)).toBe('show toast: Key removed from this Mac. To cancel it, delete it at Anthropic.')
+    })
+
+    it('keeps a toast that is up when a dialog opens', async () => {
+      const target = await start()
+      send('menu:unpublish')
+      expect(shown()).toHaveLength(1)
+      const el = target.querySelector('.toast')
+      expect(el).not.toBeNull()
+      send('menu:insert-chart')
+      expect(target.querySelector('.toast')).toBe(el)
+      expect(calls.filter((c) => c.startsWith('hide')).length).toBeLessThanOrEqual(1)
+    })
+  })
+
   it('closes with the document', async () => {
     const target = await start()
     send('menu:ai-mode')

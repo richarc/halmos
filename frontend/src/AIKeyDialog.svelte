@@ -10,7 +10,8 @@
     provider: AIProvider
     /** A code for what is wrong with the stored key, if anything is. */
     problem?: string
-    onsaved: () => void
+    /** The provider whose key was saved. */
+    onsaved: (provider: AIProvider) => void
     oncancel: () => void
   }
 
@@ -71,7 +72,7 @@
     checking = false
     if (code === '') {
       leave()
-      onsaved()
+      onsaved(chosen)
       return
     }
     error = keyMessage(code, chosen)

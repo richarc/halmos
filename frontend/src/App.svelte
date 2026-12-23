@@ -89,7 +89,7 @@
   import AIKeyDialog from './AIKeyDialog.svelte'
   import AIDefaultDialog from './AIDefaultDialog.svelte'
   import AIModeDialog from './AIModeDialog.svelte'
-  import { providerName, type AIProvider } from './lib/aiKey'
+  import { keyMessage, providerName, type AIProvider } from './lib/aiKey'
   import { parsePipeTable, serializePipeTable, type PipeTable } from './lib/pipeTable'
   import Dialog from './Dialog.svelte'
   import UnknownCitations from './UnknownCitations.svelte'
@@ -383,9 +383,26 @@
     !welcomeDismissed && path === null && content === '' && recents.length > 0,
   )
 
+  // The toast is a popover, so that it shows above a modal dialog, which is in
+  // the browser's top layer. Raised for every toast, the same words included:
+  // hidden first, because showing one that is up does not move it above a
+  // dialog opened since. A WebKit without popovers ignores the attribute and
+  // shows a plain fixed element, under any dialog.
+  let toastEl = $state<HTMLDivElement>()
+  // New for every toast. Not a count: some toasts come from an effect, which
+  // would read it to add one and so run again without end.
+  let toastShown = $state.raw({})
+  $effect(() => {
+    void toastShown
+    if (typeof toastEl?.showPopover !== 'function') return
+    toastEl.hidePopover()
+    toastEl.showPopover()
+  })
+
   function toast(msg: string, action: { label: string; run: () => void } | null = null) {
     toastMsg = msg
     toastAction = action
+    toastShown = {}
     clearTimeout(toastTimer)
     // Longer with a button, so there is time to reach it.
     toastTimer = setTimeout(() => {
@@ -686,17 +703,39 @@
     if (aiDialog?.kind === 'mode') aiDialog = null
   }
 
+  // The default is for Insert; Edit opens with AI mode off. It needs both the
+  // state and the settings, and a builder can be open before the launch reads
+  // of either have ended, so the first answer of each applies it again, until
+  // the button is pressed or a key is saved. A later change to the default
+  // leaves the open builder alone.
+  let aiAwaitsDefault = false
+  let aiStateRead = false
+  let aiModeRead = false
+  function openInAIMode(insert: boolean) {
+    aiAwaitsDefault = insert
+    applyAIDefault()
+  }
+  function applyAIDefault() {
+    aiOn = aiAwaitsDefault && aiMode === 'on' && aiState.hasKey
+    if (aiStateRead && aiModeRead) aiAwaitsDefault = false
+  }
+
   // Read at launch and after every save, cancel and removal. The latest read
-  // wins; one that fails changes nothing.
+  // wins; one that fails changes nothing. True when its answer was used.
   let aiReads = 0
-  async function refreshAIState() {
+  async function refreshAIState(): Promise<boolean> {
     const read = ++aiReads
     try {
       const next = await AIKeyService.State()
-      if (read === aiReads) setAIState(next)
+      if (read !== aiReads) return false
+      setAIState(next)
     } catch (err) {
       console.warn('AIKeyService.State:', err)
+      return false
     }
+    aiStateRead = true
+    if (aiAwaitsDefault) applyAIDefault()
+    return true
   }
 
   /** A builder's `ai` prop: null hides its button. */
@@ -706,6 +745,7 @@
   }
 
   function pressAIButton() {
+    aiAwaitsDefault = false
     if (aiState.hasKey) aiOn = !aiOn
     else aiDialog = { kind: 'key', from: 'builder', provider: 'anthropic', problem: aiState.problem }
   }
@@ -718,12 +758,19 @@
       : { kind: 'key', from: 'menu', provider: 'anthropic', problem: aiState.problem }
   }
 
-  async function aiKeySaved() {
+  async function aiKeySaved(provider: AIProvider) {
     const saved = aiDialog
     if (saved?.kind !== 'key') return
-    await refreshAIState()
+    aiAwaitsDefault = false
+    const read = await refreshAIState()
     // Closed while the state was read, by Discard or with the document.
     if (aiDialog !== saved) return
+    // Go has said the key is saved, so without an answer it counts as stored.
+    if (!read) setAIState({ ...aiState, provider, hasKey: true, problem: '' })
+    if (aiState.problem) {
+      aiDialog = { kind: 'key', from: saved.from, provider, problem: aiState.problem }
+      return
+    }
     const ask = aiState.hasKey && aiMode === 'unasked' && aiBuilders.length > 0
     if (saved.from === 'builder') {
       aiOn = aiState.hasKey
@@ -782,6 +829,7 @@
     }
     if (problem) {
       if (aiDialog?.kind === 'mode') aiDialog = { kind: 'mode', problem }
+      else toast(keyMessage(problem, provider))
       return
     }
     // Go has reset the setting too. This also closes the dialog.
@@ -844,9 +892,8 @@
     showChartBuilder()
   }
 
-  // The default for AI mode is for Insert; Edit opens with it off.
   function showChartBuilder() {
-    aiOn = chartInitial === null && aiMode === 'on' && aiState.hasKey
+    openInAIMode(chartInitial === null)
     chartOpen = true
   }
 
@@ -951,7 +998,7 @@
   }
 
   function showTableBuilder() {
-    aiOn = tableInitial === null && aiMode === 'on' && aiState.hasKey
+    openInAIMode(tableInitial === null)
     tableOpen = true
   }
 
@@ -1955,6 +2002,8 @@
     bodyFont = s.bodyFont
     publishContents = s.publishContents
     aiMode = s.aiMode as typeof aiMode
+    aiModeRead = true
+    if (aiAwaitsDefault) applyAIDefault()
     orientation = s.printOrientation as PageOrientation
     applyTheme(resolveTheme(themeSetting, systemPrefersDark))
   }
@@ -2289,7 +2338,9 @@
   // Something modal is on screen: a dialog, the New… sheet or a builder.
   // ⇧⌘P consults dialogOpen, and AI Mode…, which opens over a builder,
   // otherDialogOpen; the per-action guards above keep their own lists.
-  const otherDialogOpen = $derived(
+  // Publish… is apart: it is not modal, so the builders open while it is up,
+  // and the AI dialogs that follow a key check must too.
+  const otherModalOpen = $derived(
     newOpen ||
       styleFinderOpen ||
       tutorialOpen ||
@@ -2305,12 +2356,12 @@
       askUpdates ||
       updateNotice !== null ||
       connectState !== null ||
-      publishOpen ||
       articleStatusOpen ||
       unpublishAsk !== null ||
       accountOpen ||
       portalAlert !== null,
   )
+  const otherDialogOpen = $derived(otherModalOpen || publishOpen)
   const dialogOpen = $derived(chartOpen || tableOpen || aiDialog !== null || otherDialogOpen)
 
   // The command palette (⇧⌘P, View → Command Palette…). It closes before
@@ -2668,23 +2719,25 @@
   {/if}
 
   <!-- After the builders, which they open over. The two that can follow a key
-       check wait while another dialog asks something, such as "Discard the
-       chart?", rather than open over it. -->
+       check wait while another modal dialog asks something, such as "Discard
+       the chart?", rather than open over it. -->
   {#if aiDialog?.kind === 'key'}
-    <AIKeyDialog
-      title={aiState.hasKey ? 'AI mode' : 'Enable AI mode'}
-      provider={aiDialog.provider}
-      problem={aiDialog.problem}
-      onsaved={() => void aiKeySaved()}
-      oncancel={cancelAIKey}
-    />
-  {:else if aiDialog?.kind === 'default' && !otherDialogOpen}
+    {#key aiDialog}
+      <AIKeyDialog
+        title={aiState.hasKey ? 'AI mode' : 'Enable AI mode'}
+        provider={aiDialog.provider}
+        problem={aiDialog.problem}
+        onsaved={(provider) => void aiKeySaved(provider)}
+        oncancel={cancelAIKey}
+      />
+    {/key}
+  {:else if aiDialog?.kind === 'default' && !otherModalOpen}
     <AIDefaultDialog
       builders={aiBuilders}
       onalways={() => answerAIDefault('on')}
       ononce={() => answerAIDefault('off')}
     />
-  {:else if aiDialog?.kind === 'mode' && !otherDialogOpen}
+  {:else if aiDialog?.kind === 'mode' && !otherModalOpen}
     <AIModeDialog
       provider={aiState.provider as AIProvider}
       builders={aiBuilders}
@@ -2948,7 +3001,7 @@
   />
 
   {#if toastMsg}
-    <div class="toast" role="status">{toastMsg}{#if toastAction}<button
+    <div class="toast" role="status" popover="manual" bind:this={toastEl}>{toastMsg}{#if toastAction}<button
           class="link-button toast-action"
           onclick={() => toastAction?.run()}>{toastAction.label}</button
         >{/if}</div>
