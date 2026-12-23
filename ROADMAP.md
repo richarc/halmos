@@ -28,6 +28,10 @@ under the author's own handle, with its equations, figures, charts and
 reference list as the preview shows them. Was "Citations and equations
 right" until 2026-12-04; that work is in v1.4.0 and "Later" below.
 
+Not released on its own (decided 2026-12-23): what is built here ships in
+v1.3.0, and is tested against the test instance until then. This section
+stays until v1.3.0 is released.
+
 - [x] **Publish an article.** A **Publish** command sends the open
       document to the Halmos publishing site, where it becomes a public
       page under the author's profile. It needs Connect. Republishing
@@ -90,9 +94,6 @@ right" until 2026-12-04; that work is in v1.4.0 and "Later" below.
       built and checked by hand 2026-12-13: the status bar and File →
       Article Status…; "edited since" compares the text only, not image
       files or the bibliography.
-- [ ] **Release v1.2.0**, once the items above are done and the site
-      serves them: the editor calls what the site must already serve.
-      Added 2026-12-04.
 
 ## v1.3.0 — Profiles and discovery
 
@@ -159,7 +160,9 @@ in "Later" below.
       *Split from "AI-use record and disclosure statement" in "Later" on
       2026-12-13*; the statement and the logging of other tools stay there.
 - [ ] **Release v1.3.0**, once the items above are done and the site
-      serves them. Added 2026-12-04.
+      serves them. Added 2026-12-04. From 2026-12-23 it also releases
+      v1.2.0's publish work, which has no release of its own; the release
+      notes cover both.
 
 ## v1.4.0 — References as the network
 
