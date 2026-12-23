@@ -15,13 +15,18 @@
     oncancel: () => void
   }
 
-  // Mounted only while open, so `provider` and `problem` are read once.
+  // Mounted only while open, so all but the callbacks are read once: the
+  // parent's title follows whether a key is stored, which changes as this closes.
   const { title, provider, problem = '', onsaved, oncancel }: Props = $props()
+  const heading = untrack(() => title)
 
   let chosen = $state(untrack(() => provider))
   // The typed key stays here: never logged, nor put in an attribute or a message.
   let key = $state('')
+  // From the start of a check until it fails, or the parent closes the dialog.
   let checking = $state(false)
+  // The key is stored: there is nothing left to cancel.
+  let saved = $state(false)
   let error = $state(untrack(() => (problem === 'keychain_read' ? '' : keyMessage(problem, provider))))
   // Not an error in what was typed, so it goes above the fields.
   const note = untrack(() => (problem === 'keychain_read' ? keyMessage(problem, provider) : ''))
@@ -46,6 +51,7 @@
   }
 
   function cancel() {
+    if (saved) return
     leave()
     void AIKeyService.CancelCheck()
     oncancel()
@@ -69,12 +75,13 @@
       code = 'busy'
     }
     if (gone) return
-    checking = false
     if (code === '') {
+      saved = true
       leave()
       onsaved(chosen)
       return
     }
+    checking = false
     error = keyMessage(code, chosen)
     void focusField()
   }
@@ -93,7 +100,7 @@
   }
 </script>
 
-<Dialog open label={title} {title} onclose={cancel}>
+<Dialog open label={heading} title={heading} onclose={cancel}>
   <p>AI mode uses your own API key. The provider bills you for what you use.</p>
   {#if note}<p id="ai-key-note">{note}</p>{/if}
   <div class="ai-field">
@@ -124,7 +131,7 @@
     The key is kept in the Keychain on this Mac and sent only to {name}. When you use AI mode, your request and the data in the builder are sent to {name}.
   </p>
   {#snippet footer()}
-    <button type="button" onclick={cancel}>Cancel</button>
+    <button type="button" disabled={saved} onclick={cancel}>Cancel</button>
     <button type="button" class="primary" disabled={checking || key.trim() === ''} onclick={() => void check()}>
       {checking ? 'Checking…' : 'Check and Save'}
     </button>

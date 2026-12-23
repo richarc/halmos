@@ -173,6 +173,39 @@ describe('AIKeyDialog', () => {
     expect(d.input.value).toBe('')
   })
 
+  // The parent reads the state again before it closes the dialog.
+  it('stays disabled once the key is saved, and Cancel and Esc do nothing', async () => {
+    const d = await show()
+    d.type('made-up')
+    d.button('Check and Save').click()
+    await settle()
+    expect(d.button('Checking…').disabled).toBe(true)
+    expect(d.input.disabled).toBe(true)
+    expect(d.select.disabled).toBe(true)
+    expect(d.button('Cancel').disabled).toBe(true)
+    d.button('Cancel').click()
+    d.escape()
+    expect(d.props.oncancel).not.toHaveBeenCalled()
+    d.close()
+    expect(AIKeyService.CancelCheck).not.toHaveBeenCalled()
+    expect(d.props.onsaved).toHaveBeenCalledTimes(1)
+  })
+
+  // The parent's title follows whether a key is stored, which changes as the
+  // dialog closes.
+  it('keeps the title it opened with', async () => {
+    const props = $state({ title: 'Enable AI mode', provider: 'anthropic' as AIProvider, onsaved: vi.fn(), oncancel: vi.fn() })
+    const target = document.createElement('div')
+    document.body.appendChild(target)
+    const cmp = mount(AIKeyDialog, { target, props })
+    cleanup = () => void unmount(cmp)
+    flushSync()
+    props.title = 'AI mode'
+    flushSync()
+    expect(target.querySelector('.dialog-title')!.textContent).toBe('Enable AI mode')
+    expect(target.querySelector('dialog')!.getAttribute('aria-label')).toBe('Enable AI mode')
+  })
+
   it('shows a refusal against the field and keeps the key', async () => {
     AIKeyService.CheckAndSaveKey.mockResolvedValue('refused')
     const d = await show()

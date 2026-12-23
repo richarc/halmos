@@ -5221,6 +5221,29 @@ describe('AI mode', () => {
       expect(shown().at(-1)).toBe('show toast: Key removed from this Mac. To cancel it, delete it at Anthropic.')
     })
 
+    // With popover="manual" a toast that was never shown is display: none.
+    it.each(['showPopover', 'hidePopover'])('shows a toast without a popover when %s throws', async (method) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const target = await start()
+      const working = Reflect.get(HTMLElement.prototype, method)
+      Reflect.set(HTMLElement.prototype, method, () => {
+        throw new Error('InvalidStateError')
+      })
+      expect(() => send('menu:unpublish')).not.toThrow()
+      const el = target.querySelector('.toast')!
+      expect(el.textContent).toBe('This document is not published.')
+      expect(el.hasAttribute('popover')).toBe(false)
+      expect(shown()).toEqual([])
+      expect(warn).toHaveBeenCalledWith('showPopover:', expect.any(Error))
+      warn.mockRestore()
+      // The next one, in the same element, is raised as usual.
+      Reflect.set(HTMLElement.prototype, method, working)
+      send('menu:unpublish')
+      expect(target.querySelector('.toast')).toBe(el)
+      expect(el.getAttribute('popover')).toBe('manual')
+      expect(shown()).toEqual(['show toast: This document is not published.'])
+    })
+
     it('keeps a toast that is up when a dialog opens', async () => {
       const target = await start()
       send('menu:unpublish')
@@ -5248,6 +5271,60 @@ describe('AI mode', () => {
     send('menu:insert-chart')
     send('menu:insert-table')
     expect(open(target)).toEqual(['Enable AI mode'])
+  })
+
+  it('replaces Acknowledgements when opened from the menu', async () => {
+    const target = await start()
+    send('menu:acknowledgements')
+    expect(open(target)).toEqual(['Acknowledgements'])
+    send('menu:ai-mode')
+    expect(open(target)).toEqual(['Enable AI mode'])
+  })
+
+  // ⇧⌘P is not a command that closes Acknowledgements, and the palette would
+  // open behind it.
+  it('keeps the command palette shut while Acknowledgements is open', async () => {
+    const target = await start()
+    send('menu:acknowledgements')
+    send('menu:command-palette')
+    expect(target.querySelector('.palette')).toBeNull()
+    expect(open(target)).toEqual(['Acknowledgements'])
+  })
+
+  it('waits behind Acknowledgements when a key check ends under it', async () => {
+    const target = await start()
+    send('menu:ai-mode')
+    const check = hold<string>(AIKeyService.CheckAndSaveKey)
+    typeKey(target)
+    press(target, 'Check and Save')
+    send('menu:acknowledgements')
+    withKey()
+    check.answer('')
+    await settled()
+    expect(open(target)).toEqual(['Acknowledgements'])
+    dialog(target, 'Acknowledgements').dispatchEvent(new Event('cancel', { cancelable: true }))
+    flushSync()
+    expect(open(target)).toEqual(['AI mode'])
+  })
+
+  // The state is read again between the save and the dialog closing.
+  it('Esc and Cancel after the key is saved lose nothing', async () => {
+    const target = await start()
+    send('menu:insert-chart')
+    paste(target)
+    press(chart(target), 'Enable AI Mode…')
+    const state = hold(AIKeyService.State)
+    await saveKey(target)
+    expect(open(target)).toEqual(['Insert chart', 'Enable AI mode'])
+    press(keyDialog(target)!, 'Cancel')
+    esc(keyDialog(target)!)
+    expect(open(target)).toEqual(['Insert chart', 'Enable AI mode'])
+    state.answer({ ...go })
+    await settled()
+    expect(open(target)).toEqual(['Insert chart', 'Use AI mode by default?'])
+    expect(button(chart(target))).toEqual(['AI Mode', 'true'])
+    expect(pasted(target)).toContain('dose,response')
+    expect(AIKeyService.CancelCheck).not.toHaveBeenCalled()
   })
 
   it('keeps the command palette shut while an AI dialog is open', async () => {

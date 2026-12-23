@@ -313,6 +313,38 @@ func TestStateReadsNothingWhenUnavailable(t *testing.T) {
 	}
 }
 
+// Nor does it send a key, open a page or reset the setting, whatever calls it.
+func TestNothingWorksWhenUnavailable(t *testing.T) {
+	var requests atomic.Int32
+	old := aiKey{"openai", "made-up-secret"}
+	// Both would fail with another code if they were reached.
+	store := &memoryAIKeyStore{item: &old, failSave: true, failDelete: true}
+	s, opened := newTestAIKeyService(t, store, func(http.ResponseWriter, *http.Request) { requests.Add(1) })
+	s.available = false
+	if err := s.settings.update(func(c *Settings) { c.AIMode = "on" }); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.CheckAndSaveKey("anthropic", "k"); got != "unavailable" {
+		t.Errorf("CheckAndSaveKey: code %q, want unavailable", got)
+	}
+	if got := s.RemoveKey(); got != "unavailable" {
+		t.Errorf("RemoveKey: code %q, want unavailable", got)
+	}
+	if err := s.OpenKeyPage("anthropic"); err == nil {
+		t.Error("OpenKeyPage: no error")
+	}
+	if n := requests.Load(); n != 0 {
+		t.Errorf("%d requests", n)
+	}
+	if len(*opened) != 0 {
+		t.Errorf("opened %q", *opened)
+	}
+	if got := s.settings.get().AIMode; got != "on" {
+		t.Errorf("aiMode is %q, want on", got)
+	}
+	store.want(t, &aiKey{"openai", "made-up-secret"})
+}
+
 // A user's report needs the Keychain's status number; it never needs the key.
 func TestKeychainFailuresAreLoggedWithoutTheKey(t *testing.T) {
 	var logged bytes.Buffer

@@ -387,7 +387,9 @@
   // the browser's top layer. Raised for every toast, the same words included:
   // hidden first, because showing one that is up does not move it above a
   // dialog opened since. A WebKit without popovers ignores the attribute and
-  // shows a plain fixed element, under any dialog.
+  // shows a plain fixed element, under any dialog. So does one where a call
+  // fails: a popover that was never shown is display: none, so the attribute
+  // comes off, and goes back on for the next toast.
   let toastEl = $state<HTMLDivElement>()
   // New for every toast. Not a count: some toasts come from an effect, which
   // would read it to add one and so run again without end.
@@ -395,8 +397,14 @@
   $effect(() => {
     void toastShown
     if (typeof toastEl?.showPopover !== 'function') return
-    toastEl.hidePopover()
-    toastEl.showPopover()
+    try {
+      toastEl.setAttribute('popover', 'manual')
+      toastEl.hidePopover()
+      toastEl.showPopover()
+    } catch (err) {
+      console.warn('showPopover:', err)
+      toastEl.removeAttribute('popover')
+    }
   })
 
   function toast(msg: string, action: { label: string; run: () => void } | null = null) {
@@ -2344,6 +2352,7 @@
     newOpen ||
       styleFinderOpen ||
       tutorialOpen ||
+      acknowledgementsOpen ||
       pendingAction !== null ||
       builderClose !== null ||
       recovery !== null ||
