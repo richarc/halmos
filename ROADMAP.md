@@ -122,6 +122,12 @@ in "Later" below.
       (`docs/superpowers/specs/2026-12-21-ai-provider-keys-design.md`). It
       is shown to users with the first AI feature, not before. Added
       2026-12-13.
+      The key work is built and hidden: only a development build with the
+      `aimode` tag shows it. The first AI feature must do two things: show
+      it, and build the spec's "When a stored key stops working", where a
+      request answered with 401 opens the key dialog saying the key was not
+      accepted (`problem: 'refused'`), and turning AI mode on opens it again,
+      until the key is replaced or Halmos restarts.
 - [ ] **LaTeX from a prompt.** The user describes a formula, or gives a
       hint of one, and gets properly formed LaTeX at the cursor, shown
       rendered before it is inserted. A result KaTeX cannot parse is never
