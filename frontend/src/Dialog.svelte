@@ -9,6 +9,8 @@
     /** Visible title, the first thing in the body. Optional: New document
         and the builders draw their own headings. */
     title?: string
+    /** One optional button at the right of the title. */
+    titleAction?: Snippet
     /** The dialog asks to close; the parent owns `open` and decides. */
     onclose: () => void
     /** Extra classes, for a call site that needs its own sizing. */
@@ -23,7 +25,7 @@
     footer?: Snippet
   }
 
-  const { open, label, title, onclose, class: extra = '', role, modal = true, children, footer }: Props = $props()
+  const { open, label, title, titleAction, onclose, class: extra = '', role, modal = true, children, footer }: Props = $props()
 
   let el: HTMLDialogElement | undefined = $state()
 
@@ -133,7 +135,14 @@
   onkeydown={onKeydown}
 >
   <div class="dialog-body">
-    {#if title}<h2 class="dialog-title">{title}</h2>{/if}
+    {#if titleAction}
+      <div class="dialog-head">
+        {#if title}<h2 class="dialog-title">{title}</h2>{/if}
+        {@render titleAction()}
+      </div>
+    {:else if title}
+      <h2 class="dialog-title">{title}</h2>
+    {/if}
     {@render children()}
   </div>
   {#if footer}

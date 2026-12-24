@@ -19,3 +19,7 @@ func (noCredentialStore) Load(string) (storedCredential, bool, error) {
 }
 func (noCredentialStore) Save(string, storedCredential) error { return errNoCredentialStore }
 func (noCredentialStore) Delete(string) error                 { return nil }
+
+func keychainLoad(string, string) ([]byte, bool, error) { return nil, false, nil }
+func keychainSave(string, string, []byte) error         { return errNoCredentialStore }
+func keychainDelete(string, string) error               { return nil }

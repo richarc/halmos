@@ -88,20 +88,10 @@ type keychainStore struct{ service string }
 func newKeychainStore(service string) credentialStore { return keychainStore{service: service} }
 
 func (k keychainStore) Load(origin string) (storedCredential, bool, error) {
-	svc, acc := C.CString(k.service), C.CString(origin)
-	defer C.free(unsafe.Pointer(svc))
-	defer C.free(unsafe.Pointer(acc))
-	var out unsafe.Pointer
-	var n C.long
-	st := C.kcLoad(svc, acc, &out, &n)
-	if st == C.errSecItemNotFound {
-		return storedCredential{}, false, nil
+	data, ok, err := keychainLoad(k.service, origin)
+	if !ok || err != nil {
+		return storedCredential{}, false, err
 	}
-	if st != C.errSecSuccess {
-		return storedCredential{}, false, fmt.Errorf("keychain: read failed (%d)", int(st))
-	}
-	data := C.GoBytes(out, C.int(n))
-	C.free(out)
 	var c storedCredential
 	if err := json.Unmarshal(data, &c); err != nil {
 		return storedCredential{}, false, fmt.Errorf("keychain: unreadable credential: %w", err)
@@ -114,17 +104,47 @@ func (k keychainStore) Save(origin string, c storedCredential) error {
 	if err != nil {
 		return err
 	}
-	svc, acc := C.CString(k.service), C.CString(origin)
+	return keychainSave(k.service, origin, data)
+}
+
+func (k keychainStore) Delete(origin string) error {
+	return keychainDelete(k.service, origin)
+}
+
+// keychainLoad reads one generic password item. An item that is not there is
+// ok false with no error.
+func keychainLoad(service, account string) (data []byte, ok bool, err error) {
+	svc, acc := C.CString(service), C.CString(account)
 	defer C.free(unsafe.Pointer(svc))
 	defer C.free(unsafe.Pointer(acc))
-	if st := C.kcSave(svc, acc, unsafe.Pointer(&data[0]), C.long(len(data))); st != C.errSecSuccess {
+	var out unsafe.Pointer
+	var n C.long
+	st := C.kcLoad(svc, acc, &out, &n)
+	if st == C.errSecItemNotFound {
+		return nil, false, nil
+	}
+	if st != C.errSecSuccess {
+		return nil, false, fmt.Errorf("keychain: read failed (%d)", int(st))
+	}
+	data = C.GoBytes(out, C.int(n))
+	C.free(out)
+	return data, true, nil
+}
+
+// keychainSave adds the item, or replaces the data of the one already there.
+func keychainSave(service, account string, data []byte) error {
+	svc, acc := C.CString(service), C.CString(account)
+	defer C.free(unsafe.Pointer(svc))
+	defer C.free(unsafe.Pointer(acc))
+	if st := C.kcSave(svc, acc, unsafe.Pointer(unsafe.SliceData(data)), C.long(len(data))); st != C.errSecSuccess {
 		return fmt.Errorf("keychain: save failed (%d)", int(st))
 	}
 	return nil
 }
 
-func (k keychainStore) Delete(origin string) error {
-	svc, acc := C.CString(k.service), C.CString(origin)
+// keychainDelete removes the item. One that is not there is no error.
+func keychainDelete(service, account string) error {
+	svc, acc := C.CString(service), C.CString(account)
 	defer C.free(unsafe.Pointer(svc))
 	defer C.free(unsafe.Pointer(acc))
 	st := C.kcDelete(svc, acc)

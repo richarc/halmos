@@ -35,6 +35,7 @@ func init() {
 	application.RegisterEvent[application.Void]("menu:article-status")
 	application.RegisterEvent[application.Void]("menu:unpublish")
 	application.RegisterEvent[application.Void]("menu:account")
+	application.RegisterEvent[application.Void]("menu:ai-mode")
 	application.RegisterEvent[application.Void]("menu:check-updates")
 	application.RegisterEvent[application.Void]("menu:tutorial")
 	application.RegisterEvent[application.Void]("menu:acknowledgements")

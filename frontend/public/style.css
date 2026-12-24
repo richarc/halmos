@@ -766,6 +766,24 @@ dialog::backdrop { background: var(--backdrop); }
 .dialog-body p + p { margin-top: 8px; }
 .dialog-title { margin: 0 0 8px; font-size: 15px; font-weight: 600; line-height: 1.3; }
 .dialog-hint { font-size: 12px; color: var(--muted); }
+/* A title with one button at its right. */
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.dialog-head .dialog-title { margin: 0; }
+.dialog-head button[aria-pressed="true"] { background: var(--border); }
+/* The AI dialogs: a label over its field, 12px between fields. */
+.ai-field { display: flex; flex-direction: column; gap: 4px; margin: 12px 0; }
+.ai-field label, .ai-field .ai-label { color: var(--muted); }
+.ai-field input[aria-invalid="true"] { border-color: var(--cite-error-fg); }
+.ai-field .field-error, .ai-problem { color: var(--cite-error-fg); }
+.ai-saved { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ai-check { display: flex; align-items: baseline; gap: 8px; margin-top: 12px; }
+button.link-button.ai-link { align-self: flex-start; padding: 0; border: 0; font-size: 12px; color: var(--accent); }
 /* Connect to Halmos: the code to compare with the browser's. */
 .connect-code {
   margin: 16px 0;
@@ -1071,6 +1089,8 @@ button.link-button.publish-source { padding: 0; border: 0; font-size: 12px; colo
    unknown-citations link stays visible under it. */
 .toast {
   position: fixed; bottom: 40px; right: 16px; max-width: 360px;
+  /* A popover (App.svelte): undo the browser's centring, border and scrolling. */
+  top: auto; left: auto; margin: 0; border: 0; overflow: visible;
   background: var(--toast-bg); color: var(--toast-fg); padding: 8px 12px; border-radius: 6px;
   font-size: 13px; line-height: 1.5; overflow-wrap: anywhere;
 }

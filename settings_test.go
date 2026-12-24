@@ -494,6 +494,41 @@ func TestSettingsFileWithoutUpdateCheckKeyReadsAsUnasked(t *testing.T) {
 	}
 }
 
+func TestAIModeSetting(t *testing.T) {
+	recentsPath := filepath.Join(t.TempDir(), "recents.json")
+	s := settingsAt(recentsPath)
+	if got := s.Settings().AIMode; got != "unasked" {
+		t.Errorf("default: want unasked, got %q", got)
+	}
+	// unasked last but one, so it has to overwrite a stored value.
+	for _, v := range []string{"on", "off", "unasked", "on"} {
+		next := s.Settings()
+		next.AIMode = v
+		if err := s.UpdateSettings(next); err != nil {
+			t.Fatalf("UpdateSettings(%q): %v", v, err)
+		}
+		if got := settingsAt(recentsPath).Settings().AIMode; got != v {
+			t.Errorf("want %q persisted, got %q", v, got)
+		}
+	}
+	next := s.Settings()
+	next.AIMode = "sometimes"
+	if err := s.UpdateSettings(next); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Settings().AIMode; got != "unasked" {
+		t.Errorf("an unknown value must clamp to unasked, got %q", got)
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"autoSave":false}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := settingsAt(filepath.Join(dir, "recents.json")).Settings().AIMode; got != "unasked" {
+		t.Errorf("a file without the key: want unasked, got %q", got)
+	}
+}
+
 func TestSpellCheckDefaultsToOn(t *testing.T) {
 	if !newTestSettings(t).Settings().SpellCheck {
 		t.Error("spell checking must default to on")

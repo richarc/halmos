@@ -110,16 +110,25 @@ in "Later" below.
 - [ ] **My articles.** Account… lists the account's published articles,
       each with its address and whether the local document has changed,
       and links to the author's profile. Added 2026-12-04.
-- [ ] **API keys for AI providers.** The user stores an API key for one or
-      more of Anthropic, OpenAI and Google Gemini, and the AI features
-      below use it. With no key, they say what is needed and open the place
+- [ ] **API keys for AI providers.** The user stores an API key for one of
+      Anthropic, OpenAI and Google Gemini, one at a time, and the AI
+      features below use it. With no key, they say what is needed and open the place
       to add one. Keys go in the system's secure store (the Keychain on the
       Mac, as the account's sign-in does), never in the settings file, the
       document or a log, and are sent only to their own provider, from Go
-      and not the webview. A key can be tested, replaced and removed. Open
-      at planning: where the keys are entered; which provider and model a
-      feature uses when there are several keys; how the app says what is
-      sent to the provider. Added 2026-12-13.
+      and not the webview. A key is checked before it is saved, and
+      can be replaced and removed. A button in the chart and table builders
+      turns on AI mode, asks for the key the first time and offers to make
+      AI mode the default; Halmos picks the model. Designed 2026-12-21
+      (`docs/superpowers/specs/2026-12-21-ai-provider-keys-design.md`). It
+      is shown to users with the first AI feature, not before. Added
+      2026-12-13.
+      The key work is built and hidden: only a build with the
+      `aimode` tag shows it. The first AI feature must do two things: show
+      it, and build the spec's "When a stored key stops working", where a
+      request answered with 401 opens the key dialog saying the key was not
+      accepted (`problem: 'refused'`), and turning AI mode on opens it again,
+      until the key is replaced or Halmos restarts.
 - [ ] **LaTeX from a prompt.** The user describes a formula, or gives a
       hint of one, and gets properly formed LaTeX at the cursor, shown
       rendered before it is inserted. A result KaTeX cannot parse is never
@@ -313,6 +322,10 @@ invent a reference.
       inserting it. Like AI help in the chart builder (v1.3.0), it writes the source the
       editor already renders, so the diagram stays editable by hand.
       *Added 2026-11-01.*
+- [ ] **AI help in the table builder.** AI mode in Insert table, with the
+      user's own key, as in the chart builder (v1.3.0). What it does is not
+      designed yet; "Table from pasted text" below may be part of it. Needs
+      "API keys for AI providers". *Added 2026-12-21.*
 - [ ] **Table from pasted text** (a copied spreadsheet range, a PDF table),
       opened in the table builder.
       *Moved to v1.4.0 on 2026-11-01*: after the citation work.

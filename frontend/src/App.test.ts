@@ -21,6 +21,7 @@ const { DocumentService, SettingsService, UpdateService, listeners, recents, set
     // would otherwise open in every test that mounts App.
     updateCheck: 'off',
     spellCheck: true,
+    aiMode: 'unasked',
   }
   const settings = { current: { ...DEFAULT_SETTINGS } }
   return {
@@ -156,6 +157,22 @@ const { PortalService, SIGNED_IN } = vi.hoisted(() => {
   }
 })
 
+// The user's own AI provider key. AI mode is not in the build unless a test
+// says so, as in the default build.
+const { AIKeyService, NO_AI } = vi.hoisted(() => {
+  const NO_AI = { available: false, builders: [] as string[] | null, provider: '', hasKey: false, problem: '' }
+  return {
+    NO_AI,
+    AIKeyService: {
+      State: vi.fn(async () => ({ ...NO_AI })),
+      CheckAndSaveKey: vi.fn(async (_provider: string, _key: string) => ''),
+      CancelCheck: vi.fn(async () => {}),
+      RemoveKey: vi.fn(async () => ''),
+      OpenKeyPage: vi.fn(async (_provider: string) => {}),
+    },
+  }
+})
+
 vi.mock('@wailsio/runtime', () => ({
   Events: {
     // Returns its unsubscribe, as the runtime's does; App calls it on unmount.
@@ -179,6 +196,7 @@ vi.mock('../bindings/hermes', () => ({
   PortalService,
   CommandService,
   StyleService,
+  AIKeyService,
   DemoService: {
     Script: vi.fn(async () => null),
     StartRecording: vi.fn(async () => {}),
@@ -4559,5 +4577,764 @@ describe('Getting Started', () => {
     await vi.waitFor(() => expect(target.querySelector('.welcome')).not.toBeNull())
     await new Promise((r) => setTimeout(r, 20))
     expect(target.querySelector('.toast')?.textContent ?? '').not.toContain('New to Halmos?')
+  })
+})
+
+describe('AI mode', () => {
+  const PROSE = '# Results\n\nJust prose.\n'
+  const CHART = '# Results\n\n```vega-lite\n{"data": {"values": [{"a": 1}]}, "mark": "line", "encoding": {"x": {"field": "a", "type": "quantitative"}, "y": {"field": "a", "type": "quantitative"}}}\n```\n'
+  const TABLE = '# Results\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n'
+
+  // What Go holds. The mocks below read and write it as AIKeyService and
+  // SettingsService do.
+  let go = { ...NO_AI }
+
+  beforeEach(() => {
+    go = { ...NO_AI, available: true, builders: ['chart', 'table'] }
+    DocumentService.RecoverDraft.mockImplementation(async () => ({ found: false, content: '' }))
+    AIKeyService.State.mockImplementation(async () => ({ ...go }))
+    AIKeyService.CheckAndSaveKey.mockImplementation(async (provider) => {
+      go = { ...go, provider, hasKey: true, problem: '' }
+      return ''
+    })
+    AIKeyService.RemoveKey.mockImplementation(async () => {
+      go = { ...go, provider: '', hasKey: false }
+      settings.current = { ...settings.current, aiMode: 'unasked' }
+      return ''
+    })
+    SettingsService.ChangeSettings.mockImplementation(async (_base, next) => {
+      settings.current = { ...next }
+    })
+  })
+  afterEach(() => {
+    AIKeyService.State.mockImplementation(async () => ({ ...NO_AI }))
+    AIKeyService.CheckAndSaveKey.mockImplementation(async () => '')
+    AIKeyService.RemoveKey.mockImplementation(async () => '')
+    SettingsService.ChangeSettings.mockImplementation(async () => {})
+  })
+
+  /** Every mocked call has answered and what it changed is on screen. */
+  async function settled() {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    flushSync()
+  }
+  async function start(doc = PROSE, aiMode = 'unasked') {
+    settings.current = { ...DEFAULT_SETTINGS, aiMode }
+    const target = await openDoc(doc)
+    await settled()
+    return target
+  }
+  const send = (name: string, data: unknown = null) => {
+    listeners[name]({ data })
+    flushSync()
+  }
+  const withKey = (provider = 'anthropic') => {
+    go = { ...go, provider, hasKey: true }
+  }
+  /** The dialogs that are open, by accessible name, the builders included. */
+  const open = (target: HTMLElement) =>
+    [...target.querySelectorAll('dialog[open]')].map((d) => d.getAttribute('aria-label'))
+  const dialog = (target: HTMLElement, label: string) =>
+    target.querySelector<HTMLDialogElement>(`dialog[aria-label="${label}"][open]`)!
+  const keyDialog = (target: HTMLElement) => target.querySelector('#ai-key')?.closest('dialog') ?? null
+  const chart = (target: HTMLElement) => target.querySelector<HTMLElement>('.chart-builder')!
+  const table = (target: HTMLElement) => target.querySelector<HTMLElement>('.table-builder')!
+  /** The builder's AI button: its text, and whether it is pressed. */
+  const button = (builder: HTMLElement) => {
+    const b = builder.querySelector('.dialog-head button')
+    return b && [b.textContent?.trim(), b.getAttribute('aria-pressed')]
+  }
+  const press = (root: HTMLElement, text: string) => {
+    buttonByText(root, text)!.click()
+    flushSync()
+  }
+  const paste = (target: HTMLElement) => {
+    const box = target.querySelector<HTMLTextAreaElement>('#chart-paste')!
+    box.value = 'dose,response\n0,1\n5,2\n'
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+    flushSync()
+  }
+  const pasted = (target: HTMLElement) => target.querySelector<HTMLTextAreaElement>('#chart-paste')!.value
+  const typeKey = (target: HTMLElement) => {
+    const field = target.querySelector<HTMLInputElement>('#ai-key')!
+    field.value = 'made-up'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    flushSync()
+  }
+  const saveKey = async (target: HTMLElement) => {
+    typeKey(target)
+    press(target, 'Check and Save')
+    await settled()
+  }
+  const esc = (d: Element) => {
+    d.dispatchEvent(new Event('cancel', { cancelable: true }))
+    flushSync()
+  }
+  const provider = (target: HTMLElement, id: string) => target.querySelector<HTMLSelectElement>(id)!
+  const savedModes = () => SettingsService.ChangeSettings.mock.calls.map(([, next]) => next.aiMode)
+
+  it('shows no button and opens nothing from the menu when the build has no AI mode', async () => {
+    go = { ...go, available: false, provider: 'anthropic', hasKey: true }
+    const target = await start(PROSE, 'on')
+    send('menu:ai-mode')
+    expect(open(target)).toEqual([])
+    send('menu:insert-chart')
+    expect(button(chart(target))).toBeNull()
+    esc(chart(target))
+    send('menu:insert-table')
+    expect(button(table(target))).toBeNull()
+  })
+
+  it('shows the button only in a builder that has AI help', async () => {
+    go = { ...go, builders: ['chart'], provider: 'anthropic', hasKey: true }
+    const target = await start(PROSE, 'on')
+    send('menu:insert-chart')
+    expect(button(chart(target))).toEqual(['AI Mode', 'true'])
+    esc(chart(target))
+    send('menu:insert-table')
+    expect(button(table(target))).toBeNull()
+  })
+
+  it('takes a null list of builders as none', async () => {
+    go = { ...go, builders: null }
+    const target = await start()
+    send('menu:insert-chart')
+    expect(button(chart(target))).toBeNull()
+  })
+
+  it.each([
+    ['Always Use AI Mode', 'on'],
+    ['Just This Time', 'off'],
+  ])('enables AI mode from the builder: %s', async (answer, aiMode) => {
+    const target = await start()
+    send('menu:insert-chart')
+    paste(target)
+    expect(button(chart(target))).toEqual(['Enable AI Mode…', null])
+    press(chart(target), 'Enable AI Mode…')
+    expect(open(target)).toEqual(['Insert chart', 'Enable AI mode'])
+    await saveKey(target)
+    expect(AIKeyService.CheckAndSaveKey).toHaveBeenCalledExactlyOnceWith('anthropic', 'made-up')
+    expect(open(target)).toEqual(['Insert chart', 'Use AI mode by default?'])
+    expect(dialog(target, 'Use AI mode by default?').textContent).toContain('Insert chart and Insert table can open')
+    press(target, answer)
+    await settled()
+    expect(open(target)).toEqual(['Insert chart'])
+    expect(savedModes()).toEqual([aiMode])
+    expect(button(chart(target))).toEqual(['AI Mode', 'true'])
+    expect(pasted(target)).toBe('dose,response\n0,1\n5,2\n')
+  })
+
+  it.each(['on', 'off'])('goes straight back to the builder when the default is already %s', async (aiMode) => {
+    const target = await start(PROSE, aiMode)
+    send('menu:insert-table')
+    press(table(target), 'Enable AI Mode…')
+    await saveKey(target)
+    expect(open(target)).toEqual(['Insert table'])
+    expect(button(table(target))).toEqual(['AI Mode', 'true'])
+    expect(SettingsService.ChangeSettings).not.toHaveBeenCalled()
+  })
+
+  it('says so when the default cannot be saved, and asks again next time', async () => {
+    SettingsService.ChangeSettings.mockRejectedValueOnce(new Error('disk full'))
+    const target = await start()
+    send('menu:insert-chart')
+    press(chart(target), 'Enable AI Mode…')
+    await saveKey(target)
+    press(target, 'Always Use AI Mode')
+    await settled()
+    expect(target.querySelector('.toast')?.textContent).toContain('disk full')
+    expect(button(chart(target))).toEqual(['AI Mode', 'true'])
+    esc(chart(target))
+    send('menu:insert-chart')
+    expect(button(chart(target))).toEqual(['AI Mode', 'false'])
+  })
+
+  it.each([
+    ['menu:insert-chart', CHART, '"mark"', 'Edit chart'],
+    ['menu:insert-table', TABLE, '| 1', 'Edit table'],
+  ])('%s: Insert follows the default and Edit opens with AI mode off', async (event, doc, inside, title) => {
+    withKey()
+    const target = await start(doc, 'on')
+    const view = EditorView.findFromDOM(target.querySelector('.cm-editor')!)!
+    const builder = () => target.querySelector<HTMLElement>('.chart-builder, .table-builder')!
+    view.dispatch({ selection: { anchor: 0 } })
+    send(event)
+    expect(button(builder())).toEqual(['AI Mode', 'true'])
+    esc(builder())
+    view.dispatch({ selection: { anchor: doc.indexOf(inside) } })
+    send(event)
+    expect(builder().getAttribute('aria-label')).toBe(title)
+    expect(button(builder())).toEqual(['AI Mode', 'false'])
+  })
+
+  it('counts a default of on as off without a key', async () => {
+    const target = await start(PROSE, 'on')
+    send('menu:insert-chart')
+    expect(button(chart(target))).toEqual(['Enable AI Mode…', null])
+    // A key added from the menu does not turn this opening on either.
+    send('menu:ai-mode')
+    await saveKey(target)
+    press(target, 'Done')
+    expect(button(chart(target))).toEqual(['AI Mode', 'false'])
+  })
+
+  it('toggles this opening only', async () => {
+    withKey()
+    const target = await start(PROSE, 'on')
+    send('menu:insert-chart')
+    press(chart(target), 'AI Mode')
+    expect(button(chart(target))).toEqual(['AI Mode', 'false'])
+    esc(chart(target))
+    send('menu:insert-chart')
+    expect(button(chart(target))).toEqual(['AI Mode', 'true'])
+    expect(SettingsService.ChangeSettings).not.toHaveBeenCalled()
+  })
+
+  it('Esc in the key dialog closes only that dialog', async () => {
+    const target = await start()
+    send('menu:insert-chart')
+    paste(target)
+    press(chart(target), 'Enable AI Mode…')
+    esc(keyDialog(target)!)
+    await settled()
+    expect(open(target)).toEqual(['Insert chart'])
+    expect(button(chart(target))).toEqual(['Enable AI Mode…', null])
+    expect(pasted(target)).toContain('dose')
+  })
+
+  // Go can have saved the key just before the cancel reached it.
+  it('shows a key that was saved just before Cancel', async () => {
+    const target = await start()
+    send('menu:insert-chart')
+    press(chart(target), 'Enable AI Mode…')
+    AIKeyService.CheckAndSaveKey.mockImplementationOnce(() => new Promise(() => {}))
+    AIKeyService.CancelCheck.mockImplementation(async () => withKey())
+    typeKey(target)
+    press(target, 'Check and Save')
+    press(keyDialog(target)!, 'Cancel')
+    await settled()
+    AIKeyService.CancelCheck.mockImplementation(async () => {})
+    expect(open(target)).toEqual(['Insert chart'])
+    expect(button(chart(target))).toEqual(['AI Mode', 'false'])
+  })
+
+  it('from the menu, asks for a key and then shows the AI mode dialog', async () => {
+    const target = await start()
+    send('menu:ai-mode')
+    expect(open(target)).toEqual(['Enable AI mode'])
+    await saveKey(target)
+    expect(open(target)).toEqual(['AI mode'])
+    expect(savedModes()).toEqual(['off'])
+    const box = target.querySelector<HTMLInputElement>('.ai-check input')!
+    expect(box.checked).toBe(false)
+    box.click()
+    await settled()
+    expect(savedModes()).toEqual(['off', 'on'])
+    expect(box.checked).toBe(true)
+    press(target, 'Done')
+    expect(open(target)).toEqual([])
+  })
+
+  it('leaves the question unasked while no builder has AI help', async () => {
+    go = { ...go, builders: [] }
+    const target = await start()
+    send('menu:ai-mode')
+    await saveKey(target)
+    expect(open(target)).toEqual(['AI mode'])
+    expect(target.querySelector('.ai-check')).toBeNull()
+    expect(SettingsService.ChangeSettings).not.toHaveBeenCalled()
+  })
+
+  it('Cancel in the key dialog from the menu closes everything without a key', async () => {
+    const target = await start()
+    send('menu:ai-mode')
+    press(keyDialog(target)!, 'Cancel')
+    await settled()
+    expect(open(target)).toEqual([])
+  })
+
+  it('Replace, then Cancel, returns to the stored provider', async () => {
+    withKey('google')
+    const target = await start(PROSE, 'off')
+    send('menu:ai-mode')
+    expect(open(target)).toEqual(['AI mode'])
+    press(target, 'Replace')
+    expect(provider(target, '#ai-provider').value).toBe('google')
+    press(keyDialog(target)!, 'Cancel')
+    await settled()
+    expect(open(target)).toEqual(['AI mode'])
+    expect(provider(target, '#ai-mode-provider').value).toBe('google')
+
+    const list = provider(target, '#ai-mode-provider')
+    list.value = 'openai'
+    list.dispatchEvent(new Event('change', { bubbles: true }))
+    flushSync()
+    expect(provider(target, '#ai-provider').value).toBe('openai')
+    await saveKey(target)
+    expect(provider(target, '#ai-mode-provider').value).toBe('openai')
+  })
+
+  it('replaces the key over a builder, whose AI mode stays on', async () => {
+    withKey()
+    const target = await start(PROSE, 'on')
+    send('menu:insert-chart')
+    paste(target)
+    send('menu:ai-mode')
+    expect(open(target)).toEqual(['Insert chart', 'AI mode'])
+    press(target, 'Replace')
+    await saveKey(target)
+    press(target, 'Done')
+    expect(open(target)).toEqual(['Insert chart'])
+    expect(button(chart(target))).toEqual(['AI Mode', 'true'])
+    expect(pasted(target)).toContain('dose')
+  })
+
+  it('does nothing from the menu while another dialog is open', async () => {
+    withKey()
+    const target = await start()
+    send('menu:account')
+    send('menu:ai-mode')
+    expect(open(target)).toEqual(['Halmos account'])
+    await settled()
+    press(dialog(target, 'Halmos account'), 'Done')
+
+    const view = EditorView.findFromDOM(target.querySelector('.cm-editor')!)!
+    view.dispatch({ changes: { from: 0, insert: 'x' } })
+    flushSync()
+    send('close:confirm', 'close')
+    send('menu:ai-mode')
+    expect(open(target)).toEqual(['Unsaved changes'])
+  })
+
+  it('removes the key over a builder in AI mode', async () => {
+    withKey('google')
+    const target = await start(PROSE, 'on')
+    send('menu:insert-chart')
+    paste(target)
+    send('menu:ai-mode')
+    press(target, 'Remove Key')
+    await settled()
+    expect(open(target)).toEqual(['Insert chart'])
+    expect(button(chart(target))).toEqual(['Enable AI Mode…', null])
+    expect(pasted(target)).toContain('dose')
+    expect(target.querySelector('.toast')?.textContent).toBe(
+      'Key removed from this Mac. To cancel it, delete it at Google.',
+    )
+    // The default went with it, so the question comes again.
+    press(chart(target), 'Enable AI Mode…')
+    await saveKey(target)
+    expect(open(target)).toEqual(['Insert chart', 'Use AI mode by default?'])
+  })
+
+  it('names Anthropic when its key is removed', async () => {
+    withKey()
+    const target = await start()
+    send('menu:ai-mode')
+    press(target, 'Remove Key')
+    await settled()
+    expect(target.querySelector('.toast')?.textContent).toBe(
+      'Key removed from this Mac. To cancel it, delete it at Anthropic.',
+    )
+  })
+
+  it('keeps the dialog open and says so when the key cannot be removed', async () => {
+    withKey()
+    AIKeyService.RemoveKey.mockImplementation(async () => 'keychain_delete')
+    const target = await start(PROSE, 'on')
+    send('menu:insert-chart')
+    send('menu:ai-mode')
+    press(target, 'Remove Key')
+    await settled()
+    expect(dialog(target, 'AI mode').querySelector('[role="alert"]')?.textContent).toBe(
+      'Could not remove the key from the Keychain.',
+    )
+    expect(button(chart(target))).toEqual(['AI Mode', 'true'])
+    expect(target.querySelector('.toast')).toBeNull()
+  })
+
+  it.each(['builder', 'menu'])('says when the stored key could not be read, from the %s', async (from) => {
+    go = { ...go, problem: 'keychain_read' }
+    const target = await start()
+    if (from === 'builder') {
+      send('menu:insert-chart')
+      press(chart(target), 'Enable AI Mode…')
+    } else send('menu:ai-mode')
+    expect(keyDialog(target)!.textContent).toContain('Could not read the key from the Keychain. Enter it again.')
+  })
+
+  it('opens without AI mode when the state cannot be read', async () => {
+    AIKeyService.State.mockImplementation(async () => {
+      throw new Error('no answer')
+    })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const target = await start()
+    send('menu:insert-chart')
+    expect(button(chart(target))).toBeNull()
+    esc(chart(target))
+    send('menu:insert-table')
+    expect(button(table(target))).toBeNull()
+    expect(warn).toHaveBeenCalledWith('AIKeyService.State:', expect.any(Error))
+    warn.mockRestore()
+  })
+
+  it('a quit over the key dialog asks about the chart, and Discard closes both', async () => {
+    const target = await start()
+    send('menu:insert-chart')
+    press(chart(target), 'Enable AI Mode…')
+    send('close:confirm', 'quit')
+    expect(open(target)).toEqual(['Insert chart', 'Enable AI mode', 'Discard chart'])
+    expect(AIKeyService.CancelCheck).not.toHaveBeenCalled()
+    press(dialog(target, 'Discard chart'), 'Discard')
+    expect(open(target)).toEqual([])
+    expect(AIKeyService.CancelCheck).toHaveBeenCalled()
+    await vi.waitFor(() => expect(DocumentService.Quit).toHaveBeenCalled())
+  })
+
+  // The check can finish while "Discard the chart?" waits for an answer.
+  it('holds the question about the default behind Discard the chart?', async () => {
+    const target = await start()
+    send('menu:insert-chart')
+    press(chart(target), 'Enable AI Mode…')
+    let accept = () => {}
+    AIKeyService.CheckAndSaveKey.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          accept = () => {
+            withKey()
+            resolve('')
+          }
+        }),
+    )
+    typeKey(target)
+    press(target, 'Check and Save')
+    send('close:confirm', 'quit')
+    accept()
+    await settled()
+    expect(open(target)).toEqual(['Insert chart', 'Discard chart'])
+    press(target, 'Keep Editing')
+    expect(open(target)).toEqual(['Insert chart', 'Use AI mode by default?'])
+  })
+
+  // Publish… is not modal: the builders open while it is up, so the question
+  // has to come too, or it would wait, unseen, and keep the builders shut.
+  it.each([
+    ['menu:insert-chart', 'Insert chart'],
+    ['menu:insert-table', 'Insert table'],
+  ])('%s: asks about the default with the Publish dialog open', async (event, title) => {
+    const target = await start()
+    send('menu:publish')
+    await vi.waitFor(() => expect(open(target)).toEqual(['Publish']))
+    send('menu:ai-mode')
+    expect(open(target)).toEqual(['Publish'])
+    send(event)
+    press(dialog(target, title), 'Enable AI Mode…')
+    await saveKey(target)
+    expect(open(target)).toContain('Use AI mode by default?')
+    press(target, 'Always Use AI Mode')
+    await settled()
+    expect(savedModes()).toEqual(['on'])
+    expect(button(dialog(target, title))).toEqual(['AI Mode', 'true'])
+    esc(dialog(target, title))
+    expect(open(target)).toEqual(['Publish'])
+    send(event)
+    expect(open(target)).toContain(title)
+  })
+
+  /** Holds the next call of a mock until `answer` is called. */
+  function hold<T>(mock: { mockImplementationOnce: (fn: () => Promise<T>) => unknown }) {
+    let answer!: (value: T) => void
+    let fail!: (err: Error) => void
+    const held = new Promise<T>((resolve, reject) => {
+      answer = resolve
+      fail = reject
+    })
+    mock.mockImplementationOnce(() => held)
+    return { answer, fail }
+  }
+
+  // The launch reads can end after the first builder is open, in either order.
+  it.each([
+    ['the key', ['settings', 'state']],
+    ['the settings', ['state', 'settings']],
+  ])('applies the default to an open Insert when %s is read last', async (_last, order) => {
+    withKey()
+    const late = {
+      state: hold(AIKeyService.State),
+      settings: hold(SettingsService.Settings),
+    }
+    const target = await start()
+    send('menu:insert-chart')
+    const read = async (which: string) => {
+      if (which === 'state') late.state.answer({ ...go })
+      else late.settings.answer({ ...DEFAULT_SETTINGS, aiMode: 'on' })
+      await settled()
+    }
+    await read(order[0])
+    expect(button(chart(target))).not.toEqual(['AI Mode', 'true'])
+    await read(order[1])
+    expect(button(chart(target))).toEqual(['AI Mode', 'true'])
+  })
+
+  it('a late default does not undo the button, nor reach Edit', async () => {
+    withKey()
+    const settle = async () => {
+      late.answer({ ...DEFAULT_SETTINGS, aiMode: 'on' })
+      await settled()
+    }
+    let late = hold(SettingsService.Settings)
+    const target = await start()
+    send('menu:insert-chart')
+    press(chart(target), 'AI Mode')
+    press(chart(target), 'AI Mode')
+    await settle()
+    expect(button(chart(target))).toEqual(['AI Mode', 'false'])
+    unmount(mounted!)
+    mounted = undefined
+    document.body.innerHTML = ''
+
+    late = hold(SettingsService.Settings)
+    const edited = await start(CHART)
+    const view = EditorView.findFromDOM(edited.querySelector('.cm-editor')!)!
+    view.dispatch({ selection: { anchor: CHART.indexOf('"mark"') } })
+    send('menu:insert-chart')
+    await settle()
+    expect(chart(edited).getAttribute('aria-label')).toBe('Edit chart')
+    expect(button(chart(edited))).toEqual(['AI Mode', 'false'])
+  })
+
+  it('a default changed over a builder leaves this opening alone', async () => {
+    withKey()
+    const target = await start(PROSE, 'off')
+    send('menu:insert-chart')
+    send('menu:ai-mode')
+    target.querySelector<HTMLInputElement>('.ai-check input')!.click()
+    await settled()
+    send('settings:changed')
+    await settled()
+    press(target, 'Done')
+    expect(button(chart(target))).toEqual(['AI Mode', 'false'])
+  })
+
+  it('says that a removal failed when the dialog has gone', async () => {
+    withKey()
+    const target = await start()
+    send('menu:ai-mode')
+    const removal = hold(AIKeyService.RemoveKey)
+    press(target, 'Remove Key')
+    press(target, 'Done')
+    removal.answer('keychain_delete')
+    await settled()
+    expect(open(target)).toEqual([])
+    expect(target.querySelector('.toast')?.textContent).toBe('Could not remove the key from the Keychain.')
+  })
+
+  it.each(['builder', 'menu'])('asks again when a key just saved cannot be read, from the %s', async (from) => {
+    const target = await start()
+    if (from === 'builder') {
+      send('menu:insert-chart')
+      press(chart(target), 'Enable AI Mode…')
+    } else send('menu:ai-mode')
+    AIKeyService.State.mockImplementationOnce(async () => ({ ...go, provider: '', hasKey: false, problem: 'keychain_read' }))
+    const list = provider(target, '#ai-provider')
+    list.value = 'openai'
+    list.dispatchEvent(new Event('change', { bubbles: true }))
+    await saveKey(target)
+    expect(keyDialog(target)!.textContent).toContain('Could not read the key from the Keychain. Enter it again.')
+    expect(provider(target, '#ai-provider').value).toBe('openai')
+    // It is a fresh dialog, and works.
+    await saveKey(target)
+    expect(keyDialog(target)).toBeNull()
+    expect(open(target)).toContain(from === 'builder' ? 'Use AI mode by default?' : 'AI mode')
+  })
+
+  // Go has said the key is saved; not hearing the state changes nothing.
+  it('takes a saved key as stored when the state cannot be read', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const target = await start()
+    send('menu:insert-chart')
+    press(chart(target), 'Enable AI Mode…')
+    AIKeyService.State.mockImplementationOnce(async () => {
+      throw new Error('no answer')
+    })
+    await saveKey(target)
+    press(target, 'Just This Time')
+    expect(button(chart(target))).toEqual(['AI Mode', 'true'])
+    expect(warn).toHaveBeenCalledWith('AIKeyService.State:', expect.any(Error))
+    warn.mockRestore()
+  })
+
+  it('ignores a read that ends after a later one', async () => {
+    const target = await start()
+    send('menu:insert-chart')
+    press(chart(target), 'Enable AI Mode…')
+    const early = hold(AIKeyService.State)
+    const before = { ...go }
+    press(keyDialog(target)!, 'Cancel')
+    await settled()
+    press(chart(target), 'Enable AI Mode…')
+    await saveKey(target)
+    press(target, 'Just This Time')
+    expect(button(chart(target))).toEqual(['AI Mode', 'true'])
+    early.answer(before)
+    await settled()
+    expect(button(chart(target))).toEqual(['AI Mode', 'true'])
+  })
+
+  // jsdom has no popovers, nor a top layer: what can be checked is that each
+  // toast is raised, after the dialogs that were open before it.
+  describe('messages over a dialog', () => {
+    const calls: string[] = []
+    beforeEach(() => {
+      calls.length = 0
+      const record = (name: string) =>
+        function (this: HTMLElement) {
+          calls.push(`${name} ${this.className}: ${this.textContent}`)
+        }
+      Object.assign(HTMLElement.prototype, { showPopover: record('show'), hidePopover: record('hide') })
+    })
+    afterEach(() => {
+      Reflect.deleteProperty(HTMLElement.prototype, 'showPopover')
+      Reflect.deleteProperty(HTMLElement.prototype, 'hidePopover')
+    })
+    const shown = () => calls.filter((c) => c.startsWith('show'))
+
+    it('raises a toast over a builder, and the same one again', async () => {
+      withKey()
+      const target = await start()
+      send('menu:insert-chart')
+      send('menu:ai-mode')
+      SettingsService.ChangeSettings.mockRejectedValueOnce(new Error('disk full')).mockRejectedValueOnce(new Error('disk full'))
+      const box = target.querySelector<HTMLInputElement>('.ai-check input')!
+      const message = 'show toast: Could not save the AI mode setting: Error: disk full'
+      box.click()
+      await settled()
+      expect(target.querySelector('.toast')!.getAttribute('popover')).toBe('manual')
+      expect(target.querySelector('.toast')!.getAttribute('role')).toBe('status')
+      expect(shown()).toEqual([message])
+      box.click()
+      await settled()
+      expect(shown()).toEqual([message, message])
+      // Hidden first: showing one that is already up would not move it.
+      expect(calls.at(-2)).toMatch(/^hide/)
+      press(target, 'Remove Key')
+      await settled()
+      expect(shown().at(-1)).toBe('show toast: Key removed from this Mac. To cancel it, delete it at Anthropic.')
+    })
+
+    // With popover="manual" a toast that was never shown is display: none.
+    it.each(['showPopover', 'hidePopover'])('shows a toast without a popover when %s throws', async (method) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const target = await start()
+      const working = Reflect.get(HTMLElement.prototype, method)
+      Reflect.set(HTMLElement.prototype, method, () => {
+        throw new Error('InvalidStateError')
+      })
+      expect(() => send('menu:unpublish')).not.toThrow()
+      const el = target.querySelector('.toast')!
+      expect(el.textContent).toBe('This document is not published.')
+      expect(el.hasAttribute('popover')).toBe(false)
+      expect(shown()).toEqual([])
+      expect(warn).toHaveBeenCalledWith('showPopover:', expect.any(Error))
+      warn.mockRestore()
+      // The next one, in the same element, is raised as usual.
+      Reflect.set(HTMLElement.prototype, method, working)
+      send('menu:unpublish')
+      expect(target.querySelector('.toast')).toBe(el)
+      expect(el.getAttribute('popover')).toBe('manual')
+      expect(shown()).toEqual(['show toast: This document is not published.'])
+    })
+
+    it('keeps a toast that is up when a dialog opens', async () => {
+      const target = await start()
+      send('menu:unpublish')
+      expect(shown()).toHaveLength(1)
+      const el = target.querySelector('.toast')
+      expect(el).not.toBeNull()
+      send('menu:insert-chart')
+      expect(target.querySelector('.toast')).toBe(el)
+      expect(calls.filter((c) => c.startsWith('hide')).length).toBeLessThanOrEqual(1)
+    })
+  })
+
+  it('closes with the document', async () => {
+    const target = await start()
+    send('menu:ai-mode')
+    send('document:closed')
+    await settled()
+    expect(open(target)).not.toContain('Enable AI mode')
+    expect(AIKeyService.CancelCheck).toHaveBeenCalled()
+  })
+
+  it('no builder opens over an AI dialog', async () => {
+    const target = await start()
+    send('menu:ai-mode')
+    send('menu:insert-chart')
+    send('menu:insert-table')
+    expect(open(target)).toEqual(['Enable AI mode'])
+  })
+
+  it('replaces Acknowledgements when opened from the menu', async () => {
+    const target = await start()
+    send('menu:acknowledgements')
+    expect(open(target)).toEqual(['Acknowledgements'])
+    send('menu:ai-mode')
+    expect(open(target)).toEqual(['Enable AI mode'])
+  })
+
+  // ⇧⌘P is not a command that closes Acknowledgements, and the palette would
+  // open behind it.
+  it('keeps the command palette shut while Acknowledgements is open', async () => {
+    const target = await start()
+    send('menu:acknowledgements')
+    send('menu:command-palette')
+    expect(target.querySelector('.palette')).toBeNull()
+    expect(open(target)).toEqual(['Acknowledgements'])
+  })
+
+  it('waits behind Acknowledgements when a key check ends under it', async () => {
+    const target = await start()
+    send('menu:ai-mode')
+    const check = hold<string>(AIKeyService.CheckAndSaveKey)
+    typeKey(target)
+    press(target, 'Check and Save')
+    send('menu:acknowledgements')
+    withKey()
+    check.answer('')
+    await settled()
+    expect(open(target)).toEqual(['Acknowledgements'])
+    dialog(target, 'Acknowledgements').dispatchEvent(new Event('cancel', { cancelable: true }))
+    flushSync()
+    expect(open(target)).toEqual(['AI mode'])
+  })
+
+  // The state is read again between the save and the dialog closing.
+  it('Esc and Cancel after the key is saved lose nothing', async () => {
+    const target = await start()
+    send('menu:insert-chart')
+    paste(target)
+    press(chart(target), 'Enable AI Mode…')
+    const state = hold(AIKeyService.State)
+    await saveKey(target)
+    expect(open(target)).toEqual(['Insert chart', 'Enable AI mode'])
+    press(keyDialog(target)!, 'Cancel')
+    esc(keyDialog(target)!)
+    expect(open(target)).toEqual(['Insert chart', 'Enable AI mode'])
+    state.answer({ ...go })
+    await settled()
+    expect(open(target)).toEqual(['Insert chart', 'Use AI mode by default?'])
+    expect(button(chart(target))).toEqual(['AI Mode', 'true'])
+    expect(pasted(target)).toContain('dose,response')
+    expect(AIKeyService.CancelCheck).not.toHaveBeenCalled()
+  })
+
+  it('keeps the command palette shut while an AI dialog is open', async () => {
+    withKey()
+    const target = await start()
+    send('menu:ai-mode')
+    send('menu:command-palette')
+    expect(target.querySelector('.palette')).toBeNull()
+    press(target, 'Done')
+    send('menu:command-palette')
+    expect(target.querySelector('.palette')).not.toBeNull()
   })
 })
