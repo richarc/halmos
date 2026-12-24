@@ -123,8 +123,8 @@ in "Later" below.
       (`docs/superpowers/specs/2026-12-21-ai-provider-keys-design.md`). It
       is shown to users with the first AI feature, not before. Added
       2026-12-13.
-      The key work is built and hidden: only a build with the
-      `aimode` tag shows it. The first AI feature must do two things: show
+      The key work is built and hidden, and checked by hand
+      2026-12-24: only a build with the `aimode` tag shows it. The first AI feature must do two things: show
       it, and build the spec's "When a stored key stops working", where a
       request answered with 401 opens the key dialog saying the key was not
       accepted (`problem: 'refused'`), and turning AI mode on opens it again,

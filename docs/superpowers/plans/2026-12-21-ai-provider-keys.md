@@ -40,7 +40,7 @@
 
 Craig runs these in his own terminal; the key is read without being shown and does not reach the shell history. Only the status codes are reported back.
 
-- [ ] **Step 1:** Run each with a working key, then with a wrong one:
+- [x] **Step 1:** Run each with a working key, then with a wrong one:
 
 ```zsh
 read -rs K
@@ -52,7 +52,7 @@ unset K
 
 Expected: 200 with a working key. With a wrong one 401, or 400 from Google. If Craig has one, an Anthropic key made for a whole organization: 400 or 403.
 
-- [ ] **Step 2:** If an answer differs, correct the spec's table and Task 3's test table before starting Task 3. A provider Craig has no key for stays unconfirmed, and Task 8 says so.
+- [x] **Step 2:** If an answer differs, correct the spec's table and Task 3's test table before starting Task 3. A provider Craig has no key for stays unconfirmed, and Task 8 says so.
 
 Tasks 2 and 4 do not depend on this one.
 
@@ -260,11 +260,11 @@ let aiOn = $state(false) // this opening of the builder
 **Files:**
 - Modify: `CLAUDE.md`, `frontend/CLAUDE.md`, `ROADMAP.md` (the item stays open)
 
-- [ ] **Step 1: Document** in `CLAUDE.md`: the service, that no method returns the key, the one Keychain item, the `aimode` tag, and how to show it to users (delete the two tag files, set `aiBuilders` to the builders that have AI help). In `frontend/CLAUDE.md`: the dialogs and who owns the state. No `CHANGELOG.md` entry yet: users see nothing.
-- [ ] **Step 2: Note in `ROADMAP.md`** that the key work is built and hidden, and that the first AI feature must do two things: show it, and build "When a stored key stops working" (401 opens the key dialog through `problem: 'refused'`, and again until the key is replaced). Run `../bin/check-roadmaps`. Expected: `ok`.
-- [ ] **Step 3: Default build.** `wails3 task build`; open the app: no button in either builder, no AI Mode… item.
-- [ ] **Step 4: Development build.** `wails3 task darwin:build EXTRA_TAGS=aimode`; `go version -m "bin/Halmos Editor" | grep aimode` finds the tag. Start that binary directly: `wails3 task run` would rebuild without the tag.
-- [ ] **Step 5: Craig checks**
+- [x] **Step 1: Document** in `CLAUDE.md`: the service, that no method returns the key, the one Keychain item, the `aimode` tag, and how to show it to users (delete the two tag files, set `aiBuilders` to the builders that have AI help). In `frontend/CLAUDE.md`: the dialogs and who owns the state. No `CHANGELOG.md` entry yet: users see nothing.
+- [x] **Step 2: Note in `ROADMAP.md`** that the key work is built and hidden, and that the first AI feature must do two things: show it, and build "When a stored key stops working" (401 opens the key dialog through `problem: 'refused'`, and again until the key is replaced). Run `../bin/check-roadmaps`. Expected: `ok`.
+- [x] **Step 3: Default build.** `wails3 task build`; open the app: no button in either builder, no AI Mode… item.
+- [x] **Step 4: Development build.** `wails3 task darwin:build EXTRA_TAGS=aimode`; `go version -m "bin/Halmos Editor" | grep aimode` finds the tag. Start that binary directly: `wails3 task run` would rebuild without the tag.
+- [x] **Step 5: Craig checks**
   1. The flow from Insert chart and from Insert table, with a real key for each provider he has.
   2. A wrong key, and the network off.
   3. Cancel during a check. The old key still works afterwards.
@@ -272,4 +272,4 @@ let aiOn = $state(false) // this opening of the builder
   5. ⌘Q with the key dialog open over a chart.
   6. Tab order, Esc and focus in each dialog, and all three themes against the approved mockups.
   7. Edit chart opens with AI mode off.
-- [ ] **Step 6: Commit** `docs: AI mode and provider keys`.
+- [x] **Step 6: Commit** `docs: AI mode and provider keys`.
