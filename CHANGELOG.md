@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Security: updated DOMPurify (used by Mermaid diagrams) to 3.5.1, for
   published advisories.
+- Security: updated es-toolkit (used by Mermaid diagrams) to 1.54.0, for a
+  published advisory.
 
 ## [1.1.0] - 2026-12-06
 
