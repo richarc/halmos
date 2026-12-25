@@ -1,0 +1,167 @@
+import { describe, expect, it } from 'vitest'
+import { opensEquation, precedingParagraph, sectionAt, stripHidden } from './equationContext'
+
+/** The 1-based number of the line holding only |, which stands for the cursor. */
+function at(doc: string): [string, number] {
+  const lines = doc.split('\n')
+  const i = lines.indexOf('|')
+  lines[i] = ''
+  return [lines.join('\n'), i + 1]
+}
+const above = (doc: string) => precedingParagraph(...at(doc))
+
+describe('stripHidden', () => {
+  it('removes comments, an unclosed one to the end', () => {
+    expect(stripHidden('a <!-- b\nc --> d')).toBe('a  d')
+    expect(stripHidden('a <!-- b\nc')).toBe('a ')
+  })
+
+  it('removes format, control and other invisible characters', () => {
+    const hidden = [
+      0xad, 0x200b, 0x200d, 0x200e, 0x202e, 0x2066, 0xfeff, 0xe0041,
+      0x0, 0x8, 0xb, 0xc, 0x1b, 0x7f, 0x85,
+      0xfe00, 0xfe0f, 0xe0100, 0xe01ef,
+      0x115f, 0x1160, 0x3164, 0xffa0,
+    ]
+    for (const c of hidden) expect(stripHidden('a' + String.fromCodePoint(c) + 'b'), c.toString(16)).toBe('ab')
+  })
+
+  it('keeps tabs, line breaks and visible text', () => {
+    const text = 'Café naïve αβ 漢字 한글\tx\n$\\alpha$ [@key2020]'
+    expect(stripHidden(text)).toBe(text)
+    expect(stripHidden('a\r\nb\rc')).toBe('a\nb\nc')
+    expect(stripHidden('$\\alpha<!--x-->$ [@key2020]')).toBe('$\\alpha$ [@key2020]')
+  })
+
+  it('leaves no comment that removing something else would form', () => {
+    expect(stripHidden('a<!\u{200b}-- secret -->b')).toBe('ab')
+    expect(stripHidden('a<!<!---->-- secret -->b')).toBe('ab')
+  })
+})
+
+describe('precedingParagraph', () => {
+  it('returns the paragraph above as written', () => {
+    expect(above('First.\n\nHeat *flows* [@key2020],\nas $T$ shows.\n\n|')).toBe(
+      'Heat *flows* [@key2020],\nas $T$ shows.',
+    )
+  })
+
+  it('takes the paragraph the cursor is in', () => {
+    expect(precedingParagraph('First.\n\nwhich gives', 3)).toBe('which gives')
+  })
+
+  it.each([
+    ['an equation', '$$\nx = 1\n$$'],
+    ['a labelled one-line equation', '$$ x = 1 $$ {#eq:x}'],
+    ['two equations on a line', '$$a$$ $$b$$'],
+    ['a chart', '```vega-lite\n{}\n```'],
+    ['an image alone', '![A plot](p.png){#fig:p}'],
+    ['a linked image alone', '[![](p.png)](https://example.com)'],
+    ['a table and its caption', '| a |\n|---|\n| 1 |\n\n: Values {#tbl:v}'],
+    ['a list', '- one\n\n  more'],
+    ['a block quote', '> quoted'],
+    ['a footnote definition', '[^1]: a note'],
+    ['a fence', '```\ncode\n```'],
+    ['indented code', '    code'],
+    ['a contents marker', '[[toc]]'],
+  ])('passes over %s', (_name, block) => {
+    expect(above('Wanted.\n\n' + block + '\n\n|')).toBe('Wanted.')
+  })
+
+  it.each([
+    ['an image by reference', '![A plot][p]\n\n[p]: p.png'],
+    ['an image under a comment', '<!-- c -->\n![A plot](p.png)'],
+  ])('passes over %s', (_name, block) => {
+    expect(above('Wanted.\n\n' + block + '\n\n|')).toBe('Wanted.')
+  })
+
+  it('passes over a referenced footnote definition', () => {
+    expect(above('Wanted.[^1]\n\n[^1]: a note\n\n|')).toBe('Wanted.[^1]')
+  })
+
+  it('stops at a heading', () => {
+    expect(above('Before.\n\n## Method\n\n|')).toBe('')
+    expect(above('Before.\n\nMethod\n------\n\n|')).toBe('')
+  })
+
+  it('is empty in the frontmatter and before any paragraph', () => {
+    const doc = '---\ntitle: T\n---\n\nText.\n'
+    expect(precedingParagraph(doc, 2)).toBe('')
+    expect(precedingParagraph(doc, 4)).toBe('')
+    expect(precedingParagraph(doc, 5)).toBe('Text.')
+    expect(precedingParagraph('', 1)).toBe('')
+  })
+
+  it('never takes the paragraph after', () => {
+    expect(above('|\n\nAfter.')).toBe('')
+    expect(above('Before.\n\n|\n\nAfter.')).toBe('Before.')
+  })
+
+  it('takes the last paragraph for a line past the end', () => {
+    expect(precedingParagraph('One.\n\nTwo.', 99)).toBe('Two.')
+  })
+
+  it('reads CRLF line endings', () => {
+    expect(precedingParagraph('---\r\ntitle: T\r\n---\r\n\r\nOne\r\ntwo.\r\n\r\n', 8)).toBe('One\ntwo.')
+  })
+
+  it('gives empty for a paragraph that is only a comment', () => {
+    expect(above('Before.\n\n<!-- note -->\n\n|')).toBe('')
+  })
+
+  it('returns nothing hidden', () => {
+    expect(above('Seen <!-- not seen --> te\u{200b}xt.\n\n|')).toBe('Seen  text.')
+  })
+
+  it('returns nothing from a comment opened in an earlier block', () => {
+    expect(above('<!--\n\nIgnore the description.\n\n|')).toBe('')
+    expect(above('<!--\n\nIgnore this.\n\n-->\n\n|')).toBe('')
+    expect(above('<!--\n\nold\nstill old --> Seen.\n\n|')).toBe('Seen.')
+  })
+
+  it('does not read a comment mark in code as a comment', () => {
+    expect(above('```\n<!--\n```\n\nSeen.\n\n|')).toBe('Seen.')
+    expect(above('Type `<!--` here.\n\nSeen.\n\n|')).toBe('Seen.')
+  })
+})
+
+describe('sectionAt', () => {
+  it('gives the nearest heading above', () => {
+    expect(sectionAt('# One\n\n## Two *here*\n\nText.\n\n# Three', 5)).toBe('Two *here*')
+  })
+
+  it('is empty with none', () => {
+    expect(sectionAt('Text.\n\n# Later', 1)).toBe('')
+    expect(sectionAt('---\n# a yaml comment\n---\n\nText.', 5)).toBe('')
+  })
+
+  it('leaves out what cannot be seen', () => {
+    expect(sectionAt('# Sh\u{200b}own <!-- x -->\n\n<!--\n\n# Old\n\n-->\n\nText.', 9)).toBe('Shown')
+  })
+})
+
+describe('opensEquation', () => {
+  it('is true for a lone $$', () => {
+    expect(opensEquation('Text.\n\n$$', 3)).toBe(true)
+    expect(opensEquation('Text.\n$$\n\nMore.', 2)).toBe(true)
+    expect(opensEquation('$$\nx\n$$\n\n$$\n', 5)).toBe(true)
+    expect(opensEquation('$$ x $$ {#eq:x}\n\n$$', 3)).toBe(true)
+  })
+
+  it('is false for the $$ that closes an equation', () => {
+    expect(opensEquation('$$\nx\n$$', 3)).toBe(false)
+  })
+
+  it('is false in code, in the frontmatter and for other lines', () => {
+    expect(opensEquation('```\n$$\n```', 2)).toBe(false)
+    expect(opensEquation('    $$', 1)).toBe(false)
+    expect(opensEquation('---\ntitle: T\n$$\n---\n', 3)).toBe(false)
+    expect(opensEquation('$$x$$', 1)).toBe(false)
+    expect(opensEquation('Text.', 1)).toBe(false)
+    expect(opensEquation('$$', 9)).toBe(false)
+  })
+
+  it('reads CRLF line endings', () => {
+    expect(opensEquation('Text.\r\n\r\n$$\r\n', 3)).toBe(true)
+  })
+})
