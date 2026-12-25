@@ -1066,3 +1066,95 @@ describe('Editor cross-references', () => {
     cleanup()
   })
 })
+
+describe('Editor equation suggestion', () => {
+  beforeEach(() => {
+    Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList
+    Range.prototype.getBoundingClientRect = () => new DOMRect()
+  })
+
+  const FIGURE = '\n\n![Yield](a.png){#fig:yield}\n'
+  const citations = () => ({
+    entries: [{ id: 'smith2020', type: 'book', title: 'T' }],
+    has: () => true,
+    reference: () => null,
+    bibName: 'refs.bib',
+  })
+
+  /** The editor with `typed` typed at the start of `rest`. */
+  function typeInto(typed: string, rest = '', extra: Record<string, unknown> = {}) {
+    const ondescribeequation = vi.fn()
+    const mounted = mountEditor({ equationHelp: () => true, ondescribeequation, ...extra })
+    mounted.editor.setContent(rest)
+    const view = EditorView.findFromDOM(mounted.target.querySelector('.cm-editor') as HTMLElement)!
+    for (const char of typed) view.dispatch({ ...view.state.replaceSelection(char), userEvent: 'input.type' })
+    const key = (name: string, keyCode: number) =>
+      !view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: name, keyCode, bubbles: true, cancelable: true }))
+    return { ...mounted, view, key, ondescribeequation }
+  }
+  const row = () => document.querySelector('li.cm-equation-option')
+  async function listOpen(view: EditorView) {
+    await vi.waitFor(() => expect(completionStatus(view.state)).toBe('active'))
+    await listReady()
+  }
+
+  it('Tab on the row reports the range of the $$', async () => {
+    const { view, key, text, ondescribeequation, cleanup } = typeInto('$$')
+    await listOpen(view)
+    expect(row()?.textContent).toBe('Describe an equation…')
+    expect(key('Tab', 9)).toBe(true)
+    expect(ondescribeequation).toHaveBeenCalledExactlyOnceWith(0, 2)
+    expect(text()).toBe('$$')
+    cleanup()
+  })
+
+  it('Return makes a new line instead', async () => {
+    const { view, key, text, ondescribeequation, cleanup } = typeInto('$$')
+    await listOpen(view)
+    key('Enter', 13)
+    expect(text()).toBe('$$\n')
+    expect(ondescribeequation).not.toHaveBeenCalled()
+    cleanup()
+  })
+
+  it.each([
+    ['without equation help', { equationHelp: () => false }],
+    ['with no equationHelp given', { equationHelp: undefined }],
+  ])('offers nothing %s', async (_what, extra) => {
+    const { view, cleanup } = typeInto('$$', '', extra)
+    await new Promise((r) => setTimeout(r, 250))
+    expect(completionStatus(view.state)).toBeNull()
+    cleanup()
+  })
+
+  it.each([
+    ['a citation', '[@smi', '', '[@smith2020'],
+    ['a cross-reference', '@fig:', FIGURE, '@fig:yield' + FIGURE],
+  ])('Return still accepts %s', async (_what, typed, rest, result) => {
+    const { view, key, text, cleanup } = typeInto(typed, rest, { citations, crossrefs: () => collectTargets(FIGURE) })
+    await listOpen(view)
+    expect(key('Enter', 13)).toBe(true)
+    expect(text()).toBe(result)
+    cleanup()
+  })
+
+  it.each([
+    ['no list', 'Text', false],
+    ['a citation list', '[@smi', true],
+  ])('leaves Tab alone with %s open', async (_what, typed, list) => {
+    const { view, key, text, cleanup } = typeInto(typed, '', { citations })
+    if (list) await listOpen(view)
+    expect(key('Tab', 9)).toBe(false)
+    expect(text()).toBe(typed)
+    cleanup()
+  })
+
+  it('stays out of the list Insert → Cross-reference… opens', async () => {
+    const { editor, view, cleanup } = typeInto('$$', FIGURE, { crossrefs: () => collectTargets(FIGURE) })
+    editor.openCrossrefList()
+    await listOpen(view)
+    expect(document.querySelectorAll('li.cm-crossref-option')).toHaveLength(1)
+    expect(row()).toBeNull()
+    cleanup()
+  })
+})

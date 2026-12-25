@@ -5790,6 +5790,78 @@ describe('insert equation', () => {
     })
   })
 
+  describe('from a typed $$', () => {
+    beforeEach(() => {
+      Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList
+      Range.prototype.getBoundingClientRect = () => new DOMRect()
+    })
+
+    const SPLIT = DOC.replace('## Next', () => '\n\n## Next')
+    const TYPED = DOC.replace('## Next', () => '$$\n\n## Next')
+    const row = () => document.querySelector('li.cm-equation-option')
+    /** Types $$ on an empty line below "It is thin.". */
+    async function typed() {
+      const target = await start(SPLIT, SPLIT.indexOf('\n\n## Next'))
+      for (const char of '$$') view(target).dispatch({ ...view(target).state.replaceSelection(char), userEvent: 'input.type' })
+      flushSync()
+      expect(text(target)).toBe(TYPED)
+      return target
+    }
+    /** Chooses the suggestion with Tab. */
+    async function choose(target: HTMLElement) {
+      await vi.waitFor(() => expect(row()).not.toBeNull())
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      view(target).contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', keyCode: 9, bubbles: true, cancelable: true }))
+      await settled()
+    }
+
+    it('replaces the $$ with the equation, in one undo step', async () => {
+      const target = await typed()
+      await choose(target)
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(await paragraph(target)).toBe('It is thin.')
+      await show(target)
+      await press(target, 'Insert')
+      expect(text(target)).toBe(DOC.replace('## Next', () => `$$\n${HEAT}\n$$\n\n## Next`))
+      undo(view(target))
+      expect(text(target)).toBe(TYPED)
+    })
+
+    it('leaves the $$ when the window is closed, with the cursor after it', async () => {
+      const target = await typed()
+      await choose(target)
+      await press(target, 'Cancel')
+      expect(open(target)).toEqual([])
+      expect(text(target)).toBe(TYPED)
+      expect(document.activeElement).toBe(view(target).contentDOM)
+      expect(view(target).state.selection.main.head).toBe(TYPED.indexOf('$$') + 2)
+      expect(row()).toBeNull()
+    })
+
+    it('does not open once the $$ has changed', async () => {
+      const target = await typed()
+      let read = () => {}
+      AIKeyService.State.mockImplementationOnce(() => new Promise((resolve) => (read = () => resolve({ ...go }))))
+      await choose(target)
+      const at = TYPED.indexOf('$$')
+      view(target).dispatch({ changes: { from: at, to: at + 1 } })
+      read()
+      await settled()
+      expect(open(target)).toEqual([])
+    })
+
+    it.each([
+      ['no key is stored', { provider: '', hasKey: false }],
+      ['the key was refused', { problem: 'refused' }],
+      ['the build has no AI mode', { available: false }],
+    ])('is not suggested when %s', async (_what, state) => {
+      go = { ...go, ...state }
+      await typed()
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      expect(row()).toBeNull()
+    })
+  })
+
   describe('closing', () => {
     const building = () => DocumentService.SetBuilderOpen.mock.calls.at(-1)
 

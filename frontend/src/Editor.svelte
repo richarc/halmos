@@ -26,6 +26,7 @@
     type ReferenceError,
   } from './lib/crossrefCompletion'
   import type { CrossrefTarget } from './lib/crossrefs'
+  import { equationOptionClass, equationSuggestion } from './lib/equationSuggestion'
   import { citationHover, unknownKeyMarks, refreshCitationsEffect } from './lib/citationEditor'
   import { openSearchPanel, findNext, findPrevious } from '@codemirror/search'
 
@@ -38,6 +39,8 @@
     citations,
     crossrefs,
     onpickcrossref,
+    equationHelp,
+    ondescribeequation,
   }: {
     onchange: (text: string) => void
     onformat?: (name: string) => void
@@ -49,6 +52,10 @@
     crossrefs?: () => CrossrefTarget[]
     /** A target without a label was chosen from the list; `[from, to)` is what it replaces. */
     onpickcrossref?: (target: CrossrefTarget, from: number, to: number) => void
+    /** Whether typing $$ suggests describing the equation. */
+    equationHelp?: () => boolean
+    /** That suggestion was chosen; `[from, to)` is the $$. */
+    ondescribeequation?: (from: number, to: number) => void
   } = $props()
 
   // Menu accelerators normally win, because AppKit dispatches them before the
@@ -185,6 +192,7 @@
     '.cm-crossref-option .cm-completionIcon': { display: 'none' },
     '.cm-crossref-option .cm-completionDetail': { fontStyle: 'normal', color: 'var(--muted)' },
     '.cm-crossref-formula': { marginLeft: '12px', fontSize: '12px' },
+    '.cm-equation-option .cm-completionIcon': { display: 'none' },
     '.cm-tooltip-autocomplete ul li[aria-selected] .cm-completionDetail, .cm-tooltip-autocomplete ul li[aria-selected] .cm-citation-title':
       { color: 'var(--on-accent)' },
     '.cm-cite-unknown': { textDecoration: 'underline wavy var(--cite-error-fg)' },
@@ -712,9 +720,16 @@
     () => (crossrefAllKinds = false),
   )
 
+  // The menu's cross-reference list is for references only.
+  const describeEquation = equationSuggestion(
+    () => !crossrefAllKinds && (equationHelp?.() ?? false),
+    (from, to) => ondescribeequation?.(from, to),
+  )
+
   function editorExtensions() {
     return [
       stolenChords,
+      describeEquation,
       basicSetup,
       hermesTheme,
       syntaxHighlighting(hermesHighlight),
@@ -730,7 +745,7 @@
       // merges): citation rows get a class and a title line of their own,
       // cross-reference rows a class and an equation's formula.
       autocompletion({
-        optionClass: (c) => citationOptionClass(c) || crossrefOptionClass(c),
+        optionClass: (c) => citationOptionClass(c) || crossrefOptionClass(c) || equationOptionClass(c),
         addToOptions: [citationOptionTitle, crossrefOptionFormula],
       }),
       // The menu's list is over once it closes, however it closed.
