@@ -5875,6 +5875,7 @@ describe('insert equation', () => {
     /** Types $$ on an empty line below "It is thin.". */
     async function typed() {
       const target = await start(SPLIT, SPLIT.indexOf('\n\n## Next'))
+      view(target).focus()
       for (const char of '$$') view(target).dispatch({ ...view(target).state.replaceSelection(char), userEvent: 'input.type' })
       flushSync()
       expect(text(target)).toBe(TYPED)

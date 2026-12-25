@@ -217,9 +217,17 @@ export function takesEquation(text: string, at: number): boolean {
   return mathRangesIn(source(first, end)).every(({ from, to }) => offset <= from || offset >= to)
 }
 
-/** Whether the line is a lone `$$` that opens an equation rather than closing one. */
+/**
+ * Whether the line is a lone `$$` that opens an equation rather than closing
+ * one. Right under a paragraph with a `$$` of its own left open ("where $$"),
+ * it is there to close that one, though Markdown reads it as opening another.
+ */
 export function opensEquation(markdown: string, line: number): boolean {
   const parsed = parse(markdown, line, true)
   if (parsed.body.split('\n')[parsed.line]?.trim() !== '$$') return false
-  return parsed.tokens.some((t) => t.type === 'math_block' && t.map?.[0] === parsed.line)
+  const { tokens } = parsed
+  if (!tokens.some((t) => t.type === 'math_block' && t.map?.[0] === parsed.line)) return false
+  const above = tokens.find((t, i) => t.type === 'inline' && t.map?.[1] === parsed.line && tokens[i - 1].type === 'paragraph_open')
+  // A closed $$ pair and code have tokens of their own; an open one is text.
+  return !above?.children?.some((t) => t.type === 'text' && t.content.includes('$$'))
 }

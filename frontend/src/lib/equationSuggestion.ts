@@ -1,7 +1,7 @@
 /**
  * "Describe an equation…", suggested when a `$$` that opens an equation is
  * typed on a line of its own. Someone writing the equation by hand types the
- * same `$$`, so only Tab or a click takes it: Return stays a new line.
+ * same `$$`, so only Tab or a click takes it: every other key keeps its use.
  */
 
 import {
@@ -23,20 +23,25 @@ export function equationOptionClass(c: Completion): string {
   return c.type === EQUATION ? 'cm-equation-option' : ''
 }
 
+/** The keys the completion list would take, besides Esc. */
+const LIST_KEYS = ['Enter', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown']
+
 function suggested(view: EditorView): boolean {
   return currentCompletions(view.state).some((c) => c.type === EQUATION)
 }
 
 /**
  * `open` receives the range of the `$$`, which stays in the text. Place this
- * before basicSetup: the completion list binds Return at the same precedence,
+ * before basicSetup: the completion list binds its keys at the same precedence,
  * and the first one wins.
  */
 export function equationSuggestion(enabled: () => boolean, open: (from: number, to: number) => void): Extension {
-  const source = ({ state, pos }: CompletionContext): CompletionResult | null => {
+  const source = ({ state, pos, view }: CompletionContext): CompletionResult | null => {
     const line = state.doc.lineAt(pos)
     // The line first: opensEquation parses everything above the cursor.
     if (line.text !== '$$' || pos !== line.to || !enabled()) return null
+    // The list closes when the editor loses the focus, so it must not open after.
+    if (!view?.hasFocus) return null
     if (!opensEquation(state.doc.toString(), line.number)) return null
     const option: Completion = {
       label: 'Describe an equation…',
@@ -58,13 +63,13 @@ export function equationSuggestion(enabled: () => boolean, open: (from: number, 
         return true
       },
     },
-    {
-      key: 'Enter',
-      run: (view) => {
+    ...LIST_KEYS.map((key) => ({
+      key,
+      run: (view: EditorView) => {
         if (suggested(view)) closeCompletion(view)
         return false
       },
-    },
+    })),
   ])
   return [Prec.highest(keys), EditorState.languageData.of(() => [{ autocomplete: source }])]
 }

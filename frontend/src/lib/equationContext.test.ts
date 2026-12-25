@@ -192,6 +192,20 @@ describe('opensEquation', () => {
     expect(opensEquation('$$\nx\n$$', 3)).toBe(false)
   })
 
+  // The preview reads that $$ as an opening one, but the author means to close.
+  it('is false for the $$ that closes one opened after text', () => {
+    expect(opensEquation('where $$\nx\n$$', 3)).toBe(false)
+    expect(opensEquation('where $$ x\n$$', 2)).toBe(false)
+    expect(opensEquation('- where $$\nx\n$$', 3)).toBe(false)
+  })
+
+  it.each([
+    ['closed equations', 'where $$x$$ and $y$\n$$', 2],
+    ['a $$ in code', 'type `$$` here\n$$', 2],
+    ['a $$ in the paragraph before', 'where $$\n\n$$', 3],
+    ['a $$ in a heading', '# Cost $$\n$$', 2],
+  ])('is true below %s', (_what, text, line) => expect(opensEquation(text, line)).toBe(true))
+
   it('is false in code, in the frontmatter and for other lines', () => {
     expect(opensEquation('```\n$$\n```', 2)).toBe(false)
     expect(opensEquation('    $$', 1)).toBe(false)

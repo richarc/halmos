@@ -112,6 +112,32 @@ describe('the suggestion', () => {
     expect(text()).toBe('$$')
   })
 
+  it.each([
+    ['ArrowUp', 38, 'up'],
+    ['ArrowDown', 40, 'down'],
+    ['PageUp', 33, 'up'],
+    ['PageDown', 34, 'down'],
+  ])('goes with %s, which moves the cursor', async (name, keyCode, way) => {
+    edit('one\n|\nx + y\n')
+    type('$$')
+    await offered()
+    expect(key(name, keyCode)).toBe(true)
+    expect(status()).toBeNull()
+    // jsdom has no line heights, so only the direction can be checked.
+    const { head } = view.state.selection.main
+    expect(way === 'up' ? head < 4 : head > 6).toBe(true)
+    expect(open).not.toHaveBeenCalled()
+  })
+
+  it('does not appear once the editor has lost the focus', async () => {
+    edit('|')
+    type('$$')
+    view.contentDOM.blur()
+    await later(LONG_ENOUGH)
+    expect(rows()).toEqual([])
+    expect(status()).toBeNull()
+  })
+
   it.each(['x', ' ', '$'])('goes when %j is typed', async (char) => {
     edit('|')
     type('$$')
@@ -135,6 +161,7 @@ describe('the suggestion', () => {
 
   it.each([
     ['the closing $$', '$$\nx\n|'],
+    ['the closing $$ of an equation opened after text', 'where $$\nx\n|'],
     ['code', '```\n|\n```'],
     ['the frontmatter', '---\ntitle: T\n|\n---\n'],
     ['a line with text before it', 'Text |'],
@@ -197,6 +224,19 @@ describe('Return after $$', () => {
     key('Escape', 27)
     enter()
     expect(text()).toBe('$$\n')
+  })
+
+  it('makes a new line after typing on, with the old row still drawn', async () => {
+    edit('|')
+    type('$$')
+    await offered()
+    type('x')
+    expect(rows()).toEqual(['Describe an equation…'])
+    enter()
+    expect(text()).toBe('$$x\n')
+    expect(open).not.toHaveBeenCalled()
+    await later(LONG_ENOUGH)
+    expect(rows()).toEqual([])
   })
 
   it('makes a new line for each repeat of a held Return', async () => {

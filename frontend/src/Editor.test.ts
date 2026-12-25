@@ -1135,6 +1135,7 @@ describe('Editor equation suggestion', () => {
     const mounted = mountEditor({ equationHelp: () => true, ondescribeequation, ...extra })
     mounted.editor.setContent(rest)
     const view = EditorView.findFromDOM(mounted.target.querySelector('.cm-editor') as HTMLElement)!
+    view.focus()
     for (const char of typed) view.dispatch({ ...view.state.replaceSelection(char), userEvent: 'input.type' })
     const key = (name: string, keyCode: number) =>
       !view.contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: name, keyCode, bubbles: true, cancelable: true }))
@@ -1194,6 +1195,18 @@ describe('Editor equation suggestion', () => {
     if (list) await listOpen(view)
     expect(key('Tab', 9)).toBe(false)
     expect(text()).toBe(typed)
+    cleanup()
+  })
+
+  it.each([
+    ['citation', '[@smi', ''],
+    ['cross-reference', '@fig:', FIGURE],
+  ])('leaves the arrow keys to a %s list', async (_what, typed, rest) => {
+    const { view, key, cleanup } = typeInto(typed, rest, { citations, crossrefs: () => collectTargets(FIGURE) })
+    await listOpen(view)
+    for (const [name, code] of [['ArrowDown', 40], ['ArrowUp', 38]] as const) expect(key(name, code)).toBe(true)
+    expect(completionStatus(view.state)).toBe('active')
+    expect(view.state.selection.main.head).toBe(typed.length)
     cleanup()
   })
 
