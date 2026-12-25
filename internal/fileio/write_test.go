@@ -88,3 +88,27 @@ func TestSaveThroughSymlinkToReadOnlyTarget(t *testing.T) {
 		t.Fatalf("target holds %q", b)
 	}
 }
+
+func TestReplaceFileAtomicReplacesLink(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "other.json")
+	if err := os.WriteFile(target, []byte("theirs"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "paper.ai.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := ReplaceFileAtomic(link, []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Lstat(link)
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm() != 0o644 {
+		t.Fatalf("not a plain 0644 file: %v %v", info, err)
+	}
+	if b, _ := os.ReadFile(link); string(b) != "new" {
+		t.Fatalf("file holds %q", b)
+	}
+	if b, _ := os.ReadFile(target); string(b) != "theirs" {
+		t.Fatalf("target holds %q", b)
+	}
+}

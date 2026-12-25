@@ -26,9 +26,16 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 			path = target
 		}
 	}
+	return ReplaceFileAtomic(path, data, perm)
+}
+
+// ReplaceFileAtomic is WriteFileAtomic for a file that must not be reached
+// through a link: a link at path is itself replaced, and what it leads to is
+// left alone.
+func ReplaceFileAtomic(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
 	existed := false
-	if info, err := os.Stat(path); err == nil {
+	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink == 0 {
 		perm = info.Mode().Perm()
 		existed = true
 	}
