@@ -32,6 +32,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only when publishing, and `halmos-article`, which Halmos writes after the
   first publish to link the file to its article.
 - A guide to publishing, `docs/publishing.md`.
+- Insert → Equation… writes an equation from a description, with your own
+  API key from Anthropic, OpenAI or Google Gemini. Name the equation, say
+  what problem it solves, or spell out its terms. It is shown drawn, with
+  what it assumes and what each symbol means, before anything is inserted.
+  Halmos checks that it can be drawn, not that it is right.
+- An equation can be corrected in words or by editing its LaTeX. After a
+  correction, every part that changed is marked.
+- Typing `$$` on an empty line suggests Describe an equation… once a key is
+  saved. Tab or a click takes it; Return still starts a new line.
+- Only the description is sent to the provider, with the equation and its
+  corrections when you change it, and the preceding paragraph if you tick
+  the box. The window shows the exact paragraph.
+- Halmos Editor → AI Mode… adds, replaces and removes the key, which is kept
+  in the Keychain and sent only to its provider.
+- Each equation inserted this way is recorded in a file beside the document
+  (`paper.ai.json` for `paper.md`): the description, the corrections, the
+  model, and the LaTeX as given and as inserted. It is a plain file that you
+  can edit, and it follows the document when you rename it or use Save As.
+- A guide to describing equations, `docs/ai-equations.md`.
 
 ### Fixed
 

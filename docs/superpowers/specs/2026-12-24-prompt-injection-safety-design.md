@@ -77,6 +77,9 @@ document's remote images, and a chart's image marks do the same.
 4. Every request, its context and its answer are in the AI-use record, so a
    wrong result found later can be traced.
 
+   *Note, 2026-12-25: replaced for equations. Only an equation that is
+   inserted is recorded; see the note at rule 9.*
+
 ## Non-goals
 
 - Promising that a well-formed answer is the right one. The checks stop
@@ -126,12 +129,23 @@ document's remote images, and a chart's image marks do the same.
 8. **Plain text for the model's words.** A clarifying question or any other
    message from the model is shown as plain text: no Markdown, no HTML, no
    links that can be clicked, no images.
+
+   *Note, 2026-12-25: for equations the model asks no questions
+   (`2026-12-25-insert-equation-design.md`). The rule applies to every other word
+   from the model. A symbol in the explanation is short LaTeX: it is drawn
+   after the same checks as the equation, or shown as plain text.*
 9. **Record it.** The AI-use record (its own roadmap item and design,
    shipping with the first AI feature) is written by Go beside the open
    document, from Go's own record of its path, under the rule in "Writing"
    below. It keeps, for each request: what the author typed, the
    context sent after stripping, the provider and model, the answer, and
    whether it was inserted, edited or cancelled.
+
+   *Note, 2026-12-25: replaced for equations
+   (`2026-12-25-insert-equation-design.md`). The record has one entry for each
+   equation inserted, with the LaTeX the model last gave and the LaTeX
+   inserted, so that edits show. Cancelled requests, automatic retries, forms
+   not chosen and corrections stepped back over are not recorded.*
 
 ## LaTeX from a prompt: how the rules apply
 
@@ -144,13 +158,23 @@ equation. The description goes to the model, which either asks a question
 back or returns LaTeX. Before the LaTeX is inserted, it is checked as safe
 and as valid.
 
+*Notes, 2026-12-25 (`2026-12-25-insert-equation-design.md`):*
+
+- *Typing `$$` shows a suggestion, "Describe an equation…", and only Tab or a
+  click on it opens the window.*
+- *Equations have no AI mode switch: a stored key is enough. The command is
+  Insert → Equation…, and with no key it opens the key dialog first.*
+- *The model never asks a question back. It returns one equation, or two or
+  three forms to choose from.*
+
 - **Context** *(Craig)*: a "Use the preceding paragraph" tick box, **off by
   default** and off again for each new equation. Only when it is ticked is
   that paragraph sent, after stripping (rule 4) and shown (rule 5). Never
   more than that one paragraph. *(design call: which paragraph counts as
   "preceding" is the builder's to define, as the paragraph before the
   insertion point.)*
-- **Questions back** are shown as plain text (rule 8).
+- **Questions back** are shown as plain text (rule 8). *Note, 2026-12-25:
+  there are none; see the notes above.*
 - **Valid:** the answer, trimmed of a surrounding `$$` or `\[ \]` if the
   model adds one, parses in KaTeX in display mode with `throwOnError: true`
   (the preview runs with `false`, which would let anything through), and

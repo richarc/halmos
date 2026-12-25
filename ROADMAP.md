@@ -110,7 +110,7 @@ in "Later" below.
 - [ ] **My articles.** Account… lists the account's published articles,
       each with its address and whether the local document has changed,
       and links to the author's profile. Added 2026-12-04.
-- [ ] **API keys for AI providers.** The user stores an API key for one of
+- [x] **API keys for AI providers.** The user stores an API key for one of
       Anthropic, OpenAI and Google Gemini, one at a time, and the AI
       features below use it. With no key, they say what is needed and open the place
       to add one. Keys go in the system's secure store (the Keychain on the
@@ -123,17 +123,20 @@ in "Later" below.
       (`docs/superpowers/specs/2026-12-21-ai-provider-keys-design.md`). It
       is shown to users with the first AI feature, not before. Added
       2026-12-13.
-      The key work is built and hidden, and checked by hand
-      2026-12-24: only a build with the `aimode` tag shows it. The first AI feature must do two things: show
-      it, and build the spec's "When a stored key stops working", where a
-      request answered with 401 opens the key dialog saying the key was not
-      accepted (`problem: 'refused'`), and turning AI mode on opens it again,
-      until the key is replaced or Halmos restarts.
-- [ ] **LaTeX from a prompt.** The user describes a formula, or gives a
+      Built, and checked by hand 2026-12-24. Shown in every build from
+      2026-12-25, with LaTeX from a prompt, which also opens the key dialog
+      again when a provider no longer accepts the key. The chart and table
+      builders show no AI button until they have AI help.
+- [x] **LaTeX from a prompt.** The user describes a formula, or gives a
       hint of one, and gets properly formed LaTeX at the cursor, shown
       rendered before it is inserted. A result KaTeX cannot parse is never
       inserted as if it were right. Needs "API keys for AI providers".
       *Moved from "Later" on 2026-12-13*, where it had no release.
+      Built 2026-12-25 as Insert → Equation…
+      (`docs/superpowers/specs/2026-12-25-insert-equation-design.md`,
+      guide `docs/ai-equations.md`): describe, choose a form, correct in
+      words or by hand, insert. Before the release, the equation list is run
+      by hand against all three providers and Craig judges the results.
 - [ ] **AI help in the chart builder.** AI helps put the user's data into
       the shape a chart needs and builds a suitable chart from it, as a
       Vega-Lite spec that opens in the existing chart builder (`readSpec`)
@@ -147,7 +150,7 @@ in "Later" below.
       builder's existing controls.
       *Was "Chart from a prompt" in "Later"; moved and widened on
       2026-12-13.*
-- [ ] **Prompt-injection safety.** An opened document must not be able to
+- [x] **Prompt-injection safety.** An opened document must not be able to
       instruct the AI, or reach the stored API keys. Document text and data
       go into a prompt strictly as data, and what comes back is treated as
       untrusted. Prerequisite: the Content-Security-Policy item in the
@@ -155,11 +158,14 @@ in "Later" below.
       the first AI feature, not after it.
       The spec is
       `docs/superpowers/specs/2026-12-24-prompt-injection-safety-design.md`.
-      Its file and link hardening is built (2026-12-25); the AI rules are
-      still to come, with LaTeX from a prompt.
+      Its file and link hardening and, with LaTeX from a prompt, its AI
+      rules are built (2026-12-25). The rules hold for every later AI
+      feature.
       *Moved from "Later" on 2026-12-13.*
-- [ ] **AI-use record.** Every Halmos AI action is recorded automatically:
-      prompt, model and version, what was inserted, accepted or edited.
+- [x] **AI-use record.** Every AI result that is inserted is recorded
+      automatically: the author's words, model and version, what the model
+      gave and what was inserted, so that edits show. A cancelled request
+      is not recorded (reworded 2026-12-25; it was "every Halmos AI action").
       Use that is not recorded cannot be recovered later, so this ships
       with the first AI feature.
       - Kept beside the document in plain text (for example
@@ -172,6 +178,9 @@ in "Later" below.
         and Halmos never says it is.
       *Split from "AI-use record and disclosure statement" in "Later" on
       2026-12-13*; the statement and the logging of other tools stay there.
+      Built 2026-12-25 with LaTeX from a prompt. The entries hold what is
+      needed to check whether the text survives; the check itself comes with
+      the statement.
 - [ ] **Release v1.3.0**, once the items above are done and the site
       serves them. Added 2026-12-04. From 2026-12-23 it also releases
       v1.2.0's publish work, which has no release of its own; the release

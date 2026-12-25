@@ -419,6 +419,10 @@ when a key inserts but will not resolve — is in
 Publishing a document as an article on Halmos Pub (File → Publish…) is
 covered in **[docs/publishing.md](docs/publishing.md)**.
 
+Writing an equation from a description (Insert → Equation…), what is sent to
+the AI provider, and the record Halmos keeps are covered in
+**[docs/ai-equations.md](docs/ai-equations.md)**.
+
 ## Exporting to PDF
 
 **Export → Export PDF…** (⌘E) prints the rendered preview, including maths,
@@ -532,6 +536,7 @@ docs/
   test-document.md    Manual verification document — markdown, then how it renders
   authoring.md        How to write a document Halmos reads, for humans or AI
   publishing.md       Publishing an article to Halmos Pub
+  ai-equations.md     Writing an equation from a description
   zotero-setup.md     Better BibTeX setup, and the picker's failure modes
   zotero-export-text.bib  Bibliography for it, auto-synced from Zotero
   sample-data.csv     Table for exercising the chart builder's importer

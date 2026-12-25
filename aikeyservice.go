@@ -49,7 +49,7 @@ func NewAIKeyService(settings *settingsStore) *AIKeyService {
 
 // AIState is what the frontend knows about AI mode. It never holds the key.
 type AIState struct {
-	// Available is the build's switch (aimode_on.go).
+	// Available is the build's switch (aimode.go).
 	Available bool `json:"available"`
 	// Builders lists the builders that have AI help; never nil.
 	Builders []string `json:"builders"`

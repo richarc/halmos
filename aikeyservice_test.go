@@ -308,8 +308,8 @@ func TestStateReadsNothingWhenUnavailable(t *testing.T) {
 	if got := s.State(); !got.HasKey || store.loads != 1 {
 		t.Errorf("available: got %+v after %d reads", got, store.loads)
 	}
-	if s := NewAIKeyService(s.settings); s.available != aiModeAvailable {
-		t.Errorf("the app's service has available %v, the build %v", s.available, aiModeAvailable)
+	if s := NewAIKeyService(s.settings); !s.available {
+		t.Error("the app's own service hides AI mode")
 	}
 }
 
@@ -369,13 +369,10 @@ func TestKeychainFailuresAreLoggedWithoutTheKey(t *testing.T) {
 
 // null in the frontend would break every builders.includes().
 func TestStateBuildersIsNeverNull(t *testing.T) {
-	want := 0
-	if aiModeAvailable {
-		want = 2
-	}
 	s, _ := newTestAIKeyService(t, &memoryAIKeyStore{}, answer(200))
-	if got := s.State().Builders; got == nil || len(got) != want {
-		t.Errorf("builders %#v, want %d", got, want)
+	// No builder has AI help yet.
+	if got := s.State().Builders; got == nil || len(got) != 0 {
+		t.Errorf("builders %#v, want none", got)
 	}
 	saved := aiBuilders
 	defer func() { aiBuilders = saved }()

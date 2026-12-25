@@ -351,6 +351,10 @@ $$
 Anything KaTeX accepts works. The spell checker leaves the inside of maths
 alone.
 
+**Insert → Equation…** writes a display equation from a description, with
+your own API key from an AI provider. See [Describing an
+equation](ai-equations.md).
+
 ### Citations
 
 With a bibliography set in the frontmatter, `[@smith2020]` cites the entry
