@@ -124,12 +124,22 @@ func parseAIRecord(data []byte) (*aiRecord, error) {
 			return nil, bad
 		}
 	}
-	if !slices.Contains(r.keys, "entries") {
-		r.keys = append(r.keys, "entries")
-	}
-	if !slices.Contains(r.keys, "format") {
+	// Another format is a newer Halmos's, and an object with neither field is
+	// some other program's file.
+	hasEntries := slices.Contains(r.keys, "entries")
+	if format, ok := r.fields["format"]; ok {
+		var n float64
+		if err := json.Unmarshal(format, &n); err != nil || n != 1 {
+			return nil, bad
+		}
+	} else if !hasEntries {
+		return nil, bad
+	} else {
 		r.keys = slices.Insert(r.keys, 0, "format")
 		r.fields["format"] = json.RawMessage("1")
+	}
+	if !hasEntries {
+		r.keys = append(r.keys, "entries")
 	}
 	return r, nil
 }

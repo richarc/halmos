@@ -184,6 +184,11 @@ export const PortalPairing = "portal:pairing";
 export const RecentsChanged = "recents:changed";
 
 /**
+ * Name of the custom event "record:failed".
+ */
+export const RecordFailed = "record:failed";
+
+/**
  * Name of the custom event "settings:changed".
  */
 export const SettingsChanged = "settings:changed";

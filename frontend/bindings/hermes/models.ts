@@ -210,6 +210,22 @@ export interface EquationForm {
 }
 
 /**
+ * EquationInserted is what the frontend knows of an equation it has just put
+ * into the document. Context is empty when the paragraph was not sent.
+ */
+export interface EquationInserted {
+    "provider": string;
+    "model": string;
+    "answeredBy": string;
+    "description": string;
+    "corrections": string[] | null;
+    "context": string;
+    "latexGiven": string;
+    "latexInserted": string;
+    "section": string;
+}
+
+/**
  * EquationRequest is what one click sends. Latex and Corrections, the new one
  * last, are set on a correction; Failed and FailedError on a retry.
  */

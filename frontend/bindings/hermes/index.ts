@@ -41,6 +41,7 @@ export type {
     Draft,
     EquationAnswer,
     EquationForm,
+    EquationInserted,
     EquationRequest,
     EquationSymbol,
     ExportImage,

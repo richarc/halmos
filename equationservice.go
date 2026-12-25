@@ -2,8 +2,11 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"log"
 	"sync"
+	"time"
 )
 
 // EquationService is the frontend's way to ask the user's AI provider for an
@@ -18,6 +21,20 @@ type EquationService struct {
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	gen    int
+}
+
+// EquationInserted is what the frontend knows of an equation it has just put
+// into the document. Context is empty when the paragraph was not sent.
+type EquationInserted struct {
+	Provider      string   `json:"provider"`
+	Model         string   `json:"model"`
+	AnsweredBy    string   `json:"answeredBy"`
+	Description   string   `json:"description"`
+	Corrections   []string `json:"corrections"`
+	Context       string   `json:"context"`
+	LatexGiven    string   `json:"latexGiven"`
+	LatexInserted string   `json:"latexInserted"`
+	Section       string   `json:"section"`
 }
 
 func NewEquationService(keys *AIKeyService, docs *DocumentService) *EquationService {
@@ -82,4 +99,28 @@ func (s *EquationService) cancelLocked() int {
 	}
 	s.gen++
 	return s.gen
+}
+
+// Inserted adds the equation to the open document's AI-use record. If that
+// cannot be written, record:failed says so and the entry is kept for the next
+// save (airecordkeeper.go).
+func (s *EquationService) Inserted(e EquationInserted) {
+	id := make([]byte, 16)
+	_, _ = rand.Read(id) // never fails
+	s.docs.recordInserted(aiRecordEntry{
+		ID:            hex.EncodeToString(id),
+		At:            time.Now().UTC().Format(time.RFC3339),
+		Feature:       "equation",
+		Halmos:        s.docs.version(),
+		Provider:      e.Provider,
+		Model:         e.Model,
+		AnsweredBy:    e.AnsweredBy,
+		Description:   e.Description,
+		Corrections:   e.Corrections,
+		Context:       e.Context,
+		LatexGiven:    e.LatexGiven,
+		LatexInserted: e.LatexInserted,
+		Section:       e.Section,
+		Fingerprint:   equationFingerprint(e.LatexInserted),
+	})
 }

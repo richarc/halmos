@@ -206,12 +206,23 @@ export function RecoverDraft(docPath: string): $CancellablePromise<$models.Draft
 }
 
 /**
+ * RestorePendingRecord takes back the entries of an untitled document whose
+ * draft is restored after a crash. The frontend calls it with the restoring,
+ * before the next WriteDraft, which would replace the copy.
+ */
+export function RestorePendingRecord(): $CancellablePromise<void> {
+    return $Call.ByID(395231968);
+}
+
+/**
  * Save writes content to path, which must be the open document or one the
  * author chose (see fileaccess.go). When path is the tracked document and
  * overwrite is false, it first reads the file, and if another program has
  * changed it since the editor last matched it, returns a conflict without
  * writing. A missing file is not a conflict: saving recreates it. Any other
  * read error is returned rather than written over unchecked.
+ * 
+ * The AI-use record follows the document, and never makes a save fail.
  */
 export function Save(path: string, content: string, overwrite: boolean): $CancellablePromise<$models.SaveResult> {
     return $Call.ByID(494444433, path, content, overwrite);
@@ -294,6 +305,10 @@ export function WelcomeInfo(): $CancellablePromise<$models.WelcomeInfo> {
  * The frontend decides *when* (lib/recoveryDraft.ts: debounced while dirty,
  * discarded on the dirty-to-clean transition); the store decides whether a
  * draft is still worth offering. See recovery.go.
+ * 
+ * The untitled draft has a copy of its AI-use record entries beside it, which
+ * is written first, so that a crash cannot leave the text without them, and
+ * goes when the draft does. A problem with it is logged: the draft matters more.
  */
 export function WriteDraft(docPath: string, content: string): $CancellablePromise<void> {
     return $Call.ByID(1661680238, docPath, content);

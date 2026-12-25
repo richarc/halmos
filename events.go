@@ -13,6 +13,8 @@ func init() {
 	application.RegisterEvent[DocMove]("document:moved")
 	application.RegisterEvent[DocDeleted]("document:deleted")
 	application.RegisterEvent[application.Void]("document:closed")
+	// The AI-use record could not be written; the payload is its file name.
+	application.RegisterEvent[string]("record:failed")
 	// "close" from the window's close button, "quit" from every quit.
 	application.RegisterEvent[string]("close:confirm")
 	// A .md handed over by Finder while running.

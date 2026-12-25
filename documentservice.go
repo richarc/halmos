@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,6 +35,9 @@ type DocumentService struct {
 	settings    *settingsStore
 	drafts      *draftStore
 	access      *fileAccess
+	// The AI-use record's entries on their way to a file. See
+	// airecordkeeper.go for its place after docMu.
+	records     *aiRecordKeeper
 	dirty       atomic.Bool
 	builderOpen atomic.Bool
 	// Set by Quit: the user has already answered the unsaved-changes dialog
@@ -90,6 +94,7 @@ func NewDocumentService(recentsPath string) *DocumentService {
 		recentsPath: recentsPath,
 		settings:    newSettingsStore(filepath.Join(dataDir, "settings.json")),
 		drafts:      newDraftStore(filepath.Join(dataDir, "drafts")),
+		records:     newAIRecordKeeper(filepath.Join(dataDir, "pending-ai-record.json")),
 		watchTick:   2 * time.Second,
 		docTick:     time.Second,
 		caywBase:    "http://127.0.0.1:23119",
@@ -99,6 +104,7 @@ func NewDocumentService(recentsPath string) *DocumentService {
 	s.drafts.prune(time.Now())
 	s.onDocMoved = func(from, to string) {
 		_ = s.drafts.move(from, to)
+		s.records.move(from, to)
 		s.moveRecent(from, to)
 	}
 	return s
@@ -118,6 +124,7 @@ func (s *DocumentService) OpenPath(path string) (Document, error) {
 	}
 	s.docMu.Lock()
 	s.trackDocument(path, data)
+	s.records.dropUntitled()
 	s.docMu.Unlock()
 	s.addRecent(path)
 	return Document{Path: path, Content: string(data)}, nil
@@ -129,9 +136,29 @@ func (s *DocumentService) OpenPath(path string) (Document, error) {
 // changed it since the editor last matched it, returns a conflict without
 // writing. A missing file is not a conflict: saving recreates it. Any other
 // read error is returned rather than written over unchecked.
+//
+// The AI-use record follows the document, and never makes a save fail.
 func (s *DocumentService) Save(path, content string, overwrite bool) (SaveResult, error) {
 	s.docMu.Lock()
-	defer s.docMu.Unlock()
+	from := s.doc.path
+	res, err := s.saveLocked(path, content, overwrite)
+	if err != nil || res.Conflict {
+		s.docMu.Unlock()
+		return res, err
+	}
+	to, emit := s.doc.path, s.emitDoc
+	s.records.mu.Lock()
+	s.docMu.Unlock()
+	failed := s.records.saved(from, to)
+	s.records.mu.Unlock()
+	if failed {
+		reportRecordFailure(emit, to)
+	}
+	return res, nil
+}
+
+// saveLocked is Save without the AI-use record. The caller holds docMu.
+func (s *DocumentService) saveLocked(path, content string, overwrite bool) (SaveResult, error) {
 	// Not isOpenDoc: that takes docMu.
 	open := s.doc.path != "" && filepath.Clean(path) == filepath.Clean(s.doc.path)
 	if !open && !s.access.chosen(path) {
@@ -222,7 +249,16 @@ func (s *DocumentService) mustAsk() bool {
 // The frontend decides *when* (lib/recoveryDraft.ts: debounced while dirty,
 // discarded on the dirty-to-clean transition); the store decides whether a
 // draft is still worth offering. See recovery.go.
+//
+// The untitled draft has a copy of its AI-use record entries beside it, which
+// is written first, so that a crash cannot leave the text without them, and
+// goes when the draft does. A problem with it is logged: the draft matters more.
 func (s *DocumentService) WriteDraft(docPath, content string) error {
+	if docPath == "" {
+		if err := s.records.writePending(); err != nil {
+			log.Printf("ai: keeping the AI-use record with the draft: %v", err)
+		}
+	}
 	base := ""
 	s.docMu.Lock()
 	if docPath != "" && docPath == s.doc.path {
@@ -233,11 +269,25 @@ func (s *DocumentService) WriteDraft(docPath, content string) error {
 }
 
 func (s *DocumentService) DiscardDraft(docPath string) error {
-	return s.drafts.discard(docPath)
+	err := s.drafts.discard(docPath)
+	if err == nil && docPath == "" {
+		s.dropPendingRecord()
+	}
+	return err
 }
 
 func (s *DocumentService) RecoverDraft(docPath string) (Draft, error) {
-	return s.drafts.find(docPath)
+	draft, err := s.drafts.find(docPath)
+	if err == nil && !draft.Found && docPath == "" {
+		s.dropPendingRecord()
+	}
+	return draft, err
+}
+
+func (s *DocumentService) dropPendingRecord() {
+	if err := s.records.removePending(); err != nil {
+		log.Printf("ai: removing the draft's AI-use record: %v", err)
+	}
 }
 
 func (s *DocumentService) Open() (Document, error) {
@@ -409,9 +459,13 @@ func (s *DocumentService) CreateDocument(path, content, bibName, bibContent stri
 			return Document{}, fileError(fmt.Errorf("checking for bibliography: %w", err), bibPath)
 		}
 	}
-	if _, err := s.Save(path, content, true); err != nil {
+	// Not Save: a new document takes no record from the one it replaces.
+	s.docMu.Lock()
+	defer s.docMu.Unlock()
+	if _, err := s.saveLocked(path, content, true); err != nil {
 		return Document{}, err
 	}
+	s.records.dropUntitled()
 	return Document{Path: path, Content: content}, nil
 }
 

@@ -1,11 +1,17 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"reflect"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // newTestEquationService is an EquationService whose providers are handler.
@@ -180,4 +186,72 @@ func TestRefusedKeyIsRemembered(t *testing.T) {
 	})
 	wantNoAnswer(t, s.Ask(EquationRequest{Description: "d"}), "refused")
 	wantState("after the old key's refusal", "")
+}
+
+func testInserted() EquationInserted {
+	return EquationInserted{
+		Provider: "anthropic", Model: "asked", AnsweredBy: "answered",
+		Description: "a sum", Corrections: []string{"from zero"}, Context: "The paragraph.",
+		LatexGiven: "a+b", LatexInserted: "a + b", Section: "Methods",
+	}
+}
+
+func TestInsertedFillsTheEntry(t *testing.T) {
+	docs, _ := recordService(t, t.TempDir())
+	docs.version = func() string { return "1.2.3" }
+	doc := filepath.Join(t.TempDir(), "paper.md")
+	openForRecord(t, docs, doc)
+	s := NewEquationService(nil, docs)
+	s.Inserted(testInserted())
+	s.Inserted(testInserted())
+
+	var f struct{ Entries []aiRecordEntry }
+	if err := json.Unmarshal([]byte(readRecord(t, aiRecordPath(doc))), &f); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Entries) != 2 || f.Entries[0].ID == f.Entries[1].ID {
+		t.Fatalf("got %+v", f.Entries)
+	}
+	got := f.Entries[0]
+	if !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(got.ID) {
+		t.Errorf("id %q", got.ID)
+	}
+	if at, err := time.Parse(time.RFC3339, got.At); err != nil || !strings.HasSuffix(got.At, "Z") || time.Since(at).Abs() > time.Minute {
+		t.Errorf("at %q (%v)", got.At, err)
+	}
+	want := aiRecordEntry{
+		ID: got.ID, At: got.At, Feature: "equation", Halmos: "1.2.3",
+		Provider: "anthropic", Model: "asked", AnsweredBy: "answered",
+		Description: "a sum", Corrections: []string{"from zero"}, Context: "The paragraph.",
+		LatexGiven: "a+b", LatexInserted: "a + b", Section: "Methods",
+		Fingerprint: equationFingerprint("a+b"),
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestInsertedNeverHoldsTheKey(t *testing.T) {
+	const key = "test-key-that-must-not-leak"
+	s := newTestEquationService(t, &memoryAIKeyStore{item: &aiKey{"anthropic", key}}, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, providerReply("anthropic", goodAnswer))
+	})
+	data := t.TempDir()
+	s.docs, _ = recordService(t, data)
+	if got := s.Ask(EquationRequest{Description: "d"}); got.Code != "" {
+		t.Fatalf("Ask: %+v", got)
+	}
+	s.Inserted(testInserted())
+	draft(t, s.docs, "text")
+	doc := filepath.Join(t.TempDir(), "paper.md")
+	pending := readRecord(t, filepath.Join(data, "pending-ai-record.json"))
+	saveForRecord(t, s.docs, doc)
+	for _, text := range []string{pending, readRecord(t, aiRecordPath(doc))} {
+		if !strings.Contains(text, "a sum") || strings.Contains(text, key) {
+			t.Errorf("record:\n%s", text)
+		}
+	}
+	if _, err := os.Stat(doc); err != nil {
+		t.Error(err)
+	}
 }

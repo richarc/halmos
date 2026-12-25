@@ -112,6 +112,12 @@ func TestAIRecordLeavesDamagedFileAlone(t *testing.T) {
 		"null":               "null",
 		"entries not a list": `{"entries": {}}`,
 		"entries null":       `{"entries": null}`,
+		// A newer Halmos's layout, or another program's file.
+		"format 2":             `{"format": 2, "entries": []}`,
+		"format a string":      `{"format": "1", "entries": []}`,
+		"format null":          `{"format": null, "entries": []}`,
+		"no format or entries": `{"name": "x"}`,
+		"empty object":         "{}",
 		// Keeping one of the two would drop the other's entries.
 		"entries twice": `{"entries": [{"id": "x"}], "entries": []}`,
 		"too large":     `{"entries": []}` + strings.Repeat(" ", 16<<20),

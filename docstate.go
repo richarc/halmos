@@ -77,4 +77,5 @@ func (s *DocumentService) ForgetDocument() {
 	defer s.docMu.Unlock()
 	s.stopWatching()
 	s.doc = trackedDoc{}
+	s.records.dropUntitled()
 }

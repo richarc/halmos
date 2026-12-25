@@ -31,3 +31,12 @@ export function Ask(req: $models.EquationRequest): $CancellablePromise<$models.E
 export function Cancel(): $CancellablePromise<void> {
     return $Call.ByID(2228486385);
 }
+
+/**
+ * Inserted adds the equation to the open document's AI-use record. If that
+ * cannot be written, record:failed says so and the entry is kept for the next
+ * save (airecordkeeper.go).
+ */
+export function Inserted(e: $models.EquationInserted): $CancellablePromise<void> {
+    return $Call.ByID(2918569071, e);
+}

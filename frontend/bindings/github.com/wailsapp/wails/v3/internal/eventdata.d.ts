@@ -47,6 +47,7 @@ declare module "@wailsio/runtime" {
             "menu:unpublish": void;
             "portal:pairing": main$0.PairingEvent;
             "recents:changed": void;
+            "record:failed": string;
             "settings:changed": void;
         }
     }
