@@ -27,7 +27,8 @@ import (
 const (
 	runtimePath = "/wails/runtime"
 	// browserObject is Wails' browserRequest. The filter judges every
-	// Browser call, whatever the method, by its url: OpenURL is the only one.
+	// Browser call, whatever the method, by its url: in Wails 3.0.0 OpenURL
+	// is the only Browser method. Revisit this on any Wails upgrade.
 	browserObject = 9
 
 	chunkIDHeader    = "x-wails-chunk-id"
@@ -41,25 +42,32 @@ const (
 	runtimeMaxChunkBytes = 1 << 20
 	runtimeMaxBodyBytes  = 64 << 20
 
-	// runtimeRefusalTTL is how long a refused or expired chunk set is
-	// remembered, so that no later chunk of it reaches Wails. Wails drops
-	// its own partial copy on a 10 s sweep after chunkTTL, so this only has
-	// to be comfortably longer than 40 s.
+	// runtimeRefusalTTL is how long a closed chunk set (completed, refused
+	// or expired) is remembered, so that no later chunk with its id reaches
+	// Wails. Wails drops its own partial copy on a 10 s sweep after
+	// chunkTTL, so this only has to be comfortably longer than 40 s.
 	runtimeRefusalTTL = 10 * time.Minute
+
+	// runtimeMaxChunkSets caps the ids tracked at once (open sets and
+	// closed ones); runtimeMaxChunkID caps an id's length. Wails' own
+	// sender uses a 21-character nanoid per call.
+	runtimeMaxChunkSets = 4096
+	runtimeMaxChunkID   = 128
 )
 
-// chunkSet is the filter's own copy of a chunked runtime call. Once refused,
-// it keeps no chunks, only the refusal.
+// chunkSet is the filter's own copy of a chunked runtime call. Once closed
+// (completed, refused or expired) it keeps no chunks, only the fact that
+// every later chunk with its id is refused.
 type chunkSet struct {
-	total   int
-	parts   map[int][]byte
-	size    int
-	since   time.Time
-	refused bool
+	total  int
+	parts  map[int][]byte
+	size   int
+	since  time.Time
+	closed bool
 }
 
-func (s *chunkSet) refuse(now time.Time) {
-	s.refused = true
+func (s *chunkSet) close(now time.Time) {
+	s.closed = true
 	s.parts = nil
 	s.since = now
 }
@@ -103,7 +111,8 @@ func (g *runtimeGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // one is enough. Every chunk passed on is one Wails stores; anything Wails
 // would treat differently (a repeated index, a changed total, an oversized
 // chunk) is refused here, and so is the rest of its set, so the two copies
-// never disagree about which chunks a set holds.
+// never disagree about which chunks a set holds. A set is closed once
+// complete, whether passed or refused, so its id is never reused.
 func (g *runtimeGate) serveChunk(w http.ResponseWriter, r *http.Request, id string) {
 	chunk, readOK := readCapped(r.Body, runtimeMaxChunkBytes)
 	total, totalErr := strconv.Atoi(r.Header.Get(chunkTotalHeader))
@@ -113,6 +122,11 @@ func (g *runtimeGate) serveChunk(w http.ResponseWriter, r *http.Request, id stri
 	now := g.now()
 	g.sweepLocked(now)
 	set := g.sets[id]
+	if set == nil && (len(id) > runtimeMaxChunkID || len(g.sets) >= runtimeMaxChunkSets) {
+		g.mu.Unlock()
+		refuseRuntimeCall(w)
+		return
+	}
 	if set == nil {
 		set = &chunkSet{total: total, parts: map[int][]byte{}, since: now}
 		g.sets[id] = set
@@ -120,11 +134,11 @@ func (g *runtimeGate) serveChunk(w http.ResponseWriter, r *http.Request, id stri
 	valid := readOK && totalErr == nil && indexErr == nil &&
 		total > 0 && total <= runtimeMaxChunkTotal &&
 		index >= 0 && index < total &&
-		!set.refused && set.total == total &&
+		!set.closed && set.total == total &&
 		!hasPart(set, index) &&
 		set.size+len(chunk) <= runtimeMaxBodyBytes
 	if !valid {
-		set.refuse(now)
+		set.close(now)
 		g.mu.Unlock()
 		refuseRuntimeCall(w)
 		return
@@ -141,11 +155,11 @@ func (g *runtimeGate) serveChunk(w http.ResponseWriter, r *http.Request, id stri
 		assembled = append(assembled, set.parts[i]...)
 	}
 	allowed := runtimeCallAllowed(assembled, r.URL.Query())
-	if allowed {
-		delete(g.sets, id)
-	} else {
-		set.refuse(now)
-	}
+	// Closed either way, never forgotten here: the completing chunk reaches
+	// Wails only after the lock is released, and a chunk with the same id
+	// taken as the start of a new set could get there first and replace one
+	// Wails holds, so Wails would assemble a call that was never judged.
+	set.close(now)
 	g.mu.Unlock()
 
 	if !allowed {
@@ -171,16 +185,16 @@ func (g *runtimeGate) sweep() {
 	g.mu.Unlock()
 }
 
-// sweepLocked drops the chunks of sets older than Wails keeps them, keeping
-// their refusal, and forgets refusals after runtimeRefusalTTL.
+// sweepLocked closes sets older than Wails keeps them, dropping their
+// chunks, and forgets closed sets after runtimeRefusalTTL.
 func (g *runtimeGate) sweepLocked(now time.Time) {
 	for id, set := range g.sets {
 		age := now.Sub(set.since)
 		switch {
-		case set.refused && age > runtimeRefusalTTL:
+		case set.closed && age > runtimeRefusalTTL:
 			delete(g.sets, id)
-		case !set.refused && age > runtimeChunkTTL:
-			set.refuse(now)
+		case !set.closed && age > runtimeChunkTTL:
+			set.close(now)
 		}
 	}
 }

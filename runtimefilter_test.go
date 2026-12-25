@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -207,6 +208,51 @@ func TestRuntimeFilterChunkedOtherCall(t *testing.T) {
 	}
 }
 
+func TestRuntimeFilterChunkedCompletedStaysClosed(t *testing.T) {
+	next := &reached{}
+	filter := runtimeFilter(next)
+	parts := split(openURLBody(t, "https://example.com"), 2)
+	for i, p := range parts {
+		if rec := runtimePost(filter, "/wails/runtime", p, chunkHeader("done", i, 2)); rec.Code != http.StatusOK {
+			t.Fatalf("chunk %d: code %d, want passed on", i, rec.Code)
+		}
+	}
+	// A new chunk with the id of a completed set must not start a fresh
+	// set: it could reach Wails before the completing chunk and replace
+	// one Wails holds.
+	swapped := []byte(`{"object":9,"method":0,"args":{"url":"`)
+	if rec := runtimePost(filter, "/wails/runtime", swapped, chunkHeader("done", 0, 2)); rec.Code != http.StatusForbidden {
+		t.Fatalf("chunk after completion: code %d, want 403", rec.Code)
+	}
+	if next.count() != 2 {
+		t.Fatalf("handler reached %d times, want 2", next.count())
+	}
+}
+
+func TestRuntimeFilterChunkedLimits(t *testing.T) {
+	next := &reached{}
+	filter := runtimeFilter(next)
+	long := strings.Repeat("x", runtimeMaxChunkID+1)
+	if rec := runtimePost(filter, "/wails/runtime", []byte("{"), chunkHeader(long, 0, 2)); rec.Code != http.StatusForbidden {
+		t.Fatalf("long id: code %d, want 403", rec.Code)
+	}
+	for i := 0; i < runtimeMaxChunkSets; i++ {
+		if rec := runtimePost(filter, "/wails/runtime", []byte("{"), chunkHeader("id"+strconv.Itoa(i), 0, 2)); rec.Code != http.StatusOK {
+			t.Fatalf("set %d: code %d, want passed on", i, rec.Code)
+		}
+	}
+	if rec := runtimePost(filter, "/wails/runtime", []byte("{"), chunkHeader("one-too-many", 0, 2)); rec.Code != http.StatusForbidden {
+		t.Fatalf("set over the cap: code %d, want 403", rec.Code)
+	}
+	if next.count() != runtimeMaxChunkSets {
+		t.Fatalf("handler reached %d times, want %d", next.count(), runtimeMaxChunkSets)
+	}
+	// A set already tracked can still finish.
+	if rec := runtimePost(filter, "/wails/runtime", []byte(`}`), chunkHeader("id0", 1, 2)); rec.Code != http.StatusOK {
+		t.Fatalf("tracked set: code %d, want passed on", rec.Code)
+	}
+}
+
 func TestRuntimeFilterChunkedRepeatedIndex(t *testing.T) {
 	next := &reached{}
 	filter := runtimeFilter(next)
@@ -264,8 +310,8 @@ func TestRuntimeFilterChunkedExpiry(t *testing.T) {
 	f.mu.Lock()
 	held := f.sets["old"]
 	f.mu.Unlock()
-	if held == nil || held.parts != nil {
-		t.Fatal("expired set should keep only its refusal, not its chunks")
+	if held == nil || !held.closed || held.parts != nil {
+		t.Fatal("expired set should stay closed and keep no chunks")
 	}
 
 	// Long after, even the refusal is forgotten.
