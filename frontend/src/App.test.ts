@@ -531,6 +531,22 @@ describe('new documents', () => {
     expect(bibContent.startsWith('%')).toBe(true)
   })
 
+  it('refuses a new bibliography name with a folder in it', async () => {
+    const target = await openNewDialog()
+    buttonByText(target, 'Create…')!.click()
+    flushSync()
+    radio(target, 'new').click()
+    flushSync()
+    const name = dialog(target)!.querySelector('input[type="text"]') as HTMLInputElement
+    name.value = 'refs/library.bib'
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+    flushSync()
+    expect((buttonByText(target, 'Continue…') as HTMLButtonElement).disabled).toBe(true)
+    expect(dialog(target)!.querySelector('[role="alert"]')?.textContent).toBe(
+      'Enter a file name without a folder.',
+    )
+  })
+
   it('points at an existing library, relative when beside the document', async () => {
     DocumentService.ChooseNewDocumentPath.mockResolvedValueOnce('/papers/draft.md')
     DocumentService.ChooseBibliography.mockResolvedValueOnce('/papers/lib/refs.bib')

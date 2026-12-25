@@ -61,6 +61,21 @@ func TestSavePastedImageRefusesUntitled(t *testing.T) {
 	}
 }
 
+// Clean turns "" into ".", so "." must not pass for the untitled document and
+// write into ./images under the working folder.
+func TestSavePastedImageRefusesDotWithNothingOpen(t *testing.T) {
+	s := newTestService(t)
+	t.Chdir(t.TempDir())
+	for _, p := range []string{".", "./"} {
+		if _, err := s.SavePastedImage(p, []byte{1}, "png"); !errors.Is(err, errNotChosen) {
+			t.Errorf("SavePastedImage(%q): %v", p, err)
+		}
+	}
+	if _, err := os.Stat("images"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("an images folder was made: %v", err)
+	}
+}
+
 func TestSavePastedImageRejectsUnknownExtension(t *testing.T) {
 	s, doc := openTracked(t, "one")
 	dir := filepath.Dir(doc)

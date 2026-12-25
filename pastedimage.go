@@ -33,7 +33,7 @@ func pastedImageName(now time.Time, ext string, exists func(string) bool) string
 // one.
 func (s *DocumentService) SavePastedImage(docPath string, data []byte, ext string) (string, error) {
 	if docPath != "" {
-		if !s.access.isOpenDoc(docPath) {
+		if !s.access.readsBeside(docPath) {
 			return "", errNotChosen
 		}
 		docPath = filepath.Clean(docPath)

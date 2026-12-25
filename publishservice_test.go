@@ -18,6 +18,7 @@ func newPublishService(t *testing.T, script map[string][]fakeResp) (*PortalServi
 	t.Helper()
 	f := newFakePortal(t, script)
 	s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
+	s.access.grant(samplePublish().DocPath)
 	return s, f
 }
 
@@ -175,6 +176,38 @@ func TestPublishPutBody(t *testing.T) {
 		if _, has := sent[k]; has {
 			t.Errorf("sent %q", k)
 		}
+	}
+}
+
+// The path goes into the record, and copiedFrom reads it later, so only a
+// path the author chose is taken.
+func TestPublishRefusesAnUnchosenPath(t *testing.T) {
+	for _, path := range []string{"/dev/zero", "."} {
+		s, f := newPublishService(t, nil)
+		req := samplePublish()
+		req.DocPath = path
+		if res := s.Publish(req); res.Error == nil || res.Error.Code != "misconfigured" {
+			t.Errorf("%q: %+v", path, res)
+		}
+		if f.count("/token") != 0 || f.count("/articles") != 0 {
+			t.Errorf("%q: sent a request", path)
+		}
+		if _, ok, _ := s.articles.get("art_x"); ok {
+			t.Errorf("%q: wrote a record", path)
+		}
+	}
+}
+
+// Clearing the recent files leaves the open document publishable.
+func TestPublishTakesTheOpenDocument(t *testing.T) {
+	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/articles": {{201, publishReply, nil}},
+	}))
+	s.access = newTestAccess("/docs/open.md")
+	req := samplePublish()
+	req.DocPath = "/docs/open.md"
+	if res := s.Publish(req); res.Error != nil {
+		t.Fatal(res.Error)
 	}
 }
 

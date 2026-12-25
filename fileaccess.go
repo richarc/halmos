@@ -50,7 +50,7 @@ func (a *fileAccess) chosen(path string) bool {
 }
 
 // isOpenDoc reports whether path is the open document. With nothing open,
-// only the empty path matches.
+// both "" and "." match (see readsBeside, which refuses ".").
 func (a *fileAccess) isOpenDoc(path string) bool {
 	// Clean turns "" into ".", on both sides alike.
 	return filepath.Clean(path) == filepath.Clean(a.openDoc())

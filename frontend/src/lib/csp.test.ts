@@ -47,7 +47,7 @@ describe('withContentSecurityPolicy', () => {
 })
 
 describe('the build', () => {
-  it('adds the policy to the app page in production builds, and not to Quick Look', async () => {
+  it('adds the policy to the app page in app builds, and not to Quick Look', async () => {
     const { default: config } = await import('../../vite.config')
     type Plug = { name: string; apply?: string; transformIndexHtml?: (html: string) => string }
     const plugins = (mode: string) =>

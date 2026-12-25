@@ -20,7 +20,7 @@ function classicScript(): Plugin {
   };
 }
 
-/** The app page's Content-Security-Policy, in production builds only. */
+/** The app page's Content-Security-Policy, in every `vite build`, dev builds included. */
 function contentSecurityPolicy(): Plugin {
   return {
     name: "content-security-policy",

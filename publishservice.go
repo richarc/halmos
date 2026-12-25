@@ -288,6 +288,11 @@ func (s *PortalService) Publish(req PublishRequest) PublishResult {
 	if s.auth == nil {
 		return PublishResult{Error: errMisconfigured()}
 	}
+	// The path goes into the record, and copiedFrom reads it later. The open
+	// document counts too: Clear empties the recent files it may rest on.
+	if req.DocPath != "" && !s.access.chosen(req.DocPath) && !s.access.readsBeside(req.DocPath) {
+		return PublishResult{Error: errMisconfigured()}
+	}
 	body := publishBody{HTML: req.HTML, Images: req.Images, Metadata: req.Metadata}
 	method, path := "POST", "/articles"
 	if req.ArticleID != "" {

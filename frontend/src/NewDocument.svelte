@@ -77,9 +77,12 @@
     }
   })
 
+  // A new file is made beside the document, so its name takes no folder.
+  const newNameHasFolder = $derived(newName.includes('/'))
+
   const canContinue = $derived(
     kind === 'same' ||
-      (kind === 'new' && withBibExtension(newName) !== '') ||
+      (kind === 'new' && withBibExtension(newName) !== '' && !newNameHasFolder) ||
       (kind === 'existing' && existingPath !== ''),
   )
 
@@ -168,6 +171,9 @@
         disabled={kind !== 'new'}
         aria-label="Bibliography file name"
       />
+      {#if kind === 'new' && newNameHasFolder}
+        <p class="field-error" role="alert">Enter a file name without a folder.</p>
+      {/if}
       <p class="hint no-indent">Created beside the document; <code>.bib</code> is added if missing.</p>
     </div>
     <label class="check-row">
@@ -214,6 +220,11 @@
   }
   .path {
     word-break: break-all;
+  }
+  .field-error {
+    margin: 4px 0 0;
+    font-size: 12px;
+    color: var(--cite-error-fg);
   }
   .style-row {
     display: flex;
