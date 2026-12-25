@@ -95,13 +95,19 @@ func (s *DocumentService) pollDocument(ctx context.Context) {
 	if name == "" {
 		return
 	}
+	move, isMove := data.(DocMove)
+	if isMove {
+		// Before the check below: the document has moved, whatever came since.
+		s.records.moved(move.From, move.To)
+		s.records.mu.Unlock()
+	}
 	// checkDocument saw a live context under the lock, but a Save may have
 	// stopped this watcher and started another since it was released. An
 	// event from the stopped one would describe a file Halmos just wrote.
 	if ctx.Err() != nil {
 		return
 	}
-	if move, ok := data.(DocMove); ok && moved != nil {
+	if isMove && moved != nil {
 		moved(move.From, move.To)
 	}
 	if emit == nil {
@@ -115,6 +121,9 @@ func (s *DocumentService) pollDocument(ctx context.Context) {
 // row see the same stat, so a file being written is reported once it
 // settles, and a file deleted and recreated is a change, not a delete. It
 // returns the event to emit, if any, with the hooks read under the lock.
+//
+// With a move it returns holding records.mu, which the caller unlocks once the
+// AI-use record has moved too: a save must not come between the two.
 func (s *DocumentService) checkDocument(ctx context.Context) (name string, data any, moved func(from, to string), emit func(string, any)) {
 	s.docMu.Lock()
 	defer s.docMu.Unlock()
@@ -162,6 +171,7 @@ func (s *DocumentService) checkDocument(ctx context.Context) (name string, data 
 		d.path = to
 		d.last = statPath(to)
 		d.pending = d.last
+		s.records.mu.Lock()
 		return "document:moved", DocMove{From: from, To: to}, moved, emit
 	}
 	d.seen = ""

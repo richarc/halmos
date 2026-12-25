@@ -104,7 +104,6 @@ func NewDocumentService(recentsPath string) *DocumentService {
 	s.drafts.prune(time.Now())
 	s.onDocMoved = func(from, to string) {
 		_ = s.drafts.move(from, to)
-		s.records.move(from, to)
 		s.moveRecent(from, to)
 	}
 	return s
@@ -124,7 +123,7 @@ func (s *DocumentService) OpenPath(path string) (Document, error) {
 	}
 	s.docMu.Lock()
 	s.trackDocument(path, data)
-	s.records.dropUntitled()
+	s.records.opened(path)
 	s.docMu.Unlock()
 	s.addRecent(path)
 	return Document{Path: path, Content: string(data)}, nil
@@ -465,7 +464,7 @@ func (s *DocumentService) CreateDocument(path, content, bibName, bibContent stri
 	if _, err := s.saveLocked(path, content, true); err != nil {
 		return Document{}, err
 	}
-	s.records.dropUntitled()
+	s.records.opened(path)
 	return Document{Path: path, Content: content}, nil
 }
 

@@ -407,3 +407,188 @@ func TestRecordDamagedCopy(t *testing.T) {
 		t.Error("an empty entry was written")
 	}
 }
+
+const mendedRecord = `{"format": 1, "entries": [{"id": "x"}, {"id": "a"}]}`
+
+// renameForRecord renames the open document and waits until Halmos has
+// followed it.
+func renameForRecord(t *testing.T, s *DocumentService, log *eventLog, to string) {
+	t.Helper()
+	before := len(log.named("document:moved"))
+	if err := os.Rename(s.openDocPath(), to); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(log.named("document:moved")) > before }, 5*time.Second)
+}
+
+// movedFromDamaged opens dir/paper.md, whose record is damaged, and renames it
+// to dir/moved.md.
+func movedFromDamaged(t *testing.T) (s *DocumentService, log *eventLog, dir, doc, moved string) {
+	t.Helper()
+	s, log = recordService(t, t.TempDir())
+	dir = realPath(t, t.TempDir()) // as a followed move reports it
+	doc, moved = filepath.Join(dir, "paper.md"), filepath.Join(dir, "moved.md")
+	openForRecord(t, s, doc)
+	writeRecord(t, aiRecordPath(doc), "{")
+	renameForRecord(t, s, log, moved)
+	return s, log, dir, doc, moved
+}
+
+func TestRecordFailedMoveRetried(t *testing.T) {
+	s, log, _, doc, moved := movedFromDamaged(t)
+	s.recordInserted(recordEntry("b"))
+	saveForRecord(t, s, moved)
+	wantIDs(t, moved, "b")
+	if readRecord(t, aiRecordPath(doc)) != "{" {
+		t.Error("the damaged record changed")
+	}
+
+	writeRecord(t, aiRecordPath(doc), mendedRecord)
+	saveForRecord(t, s, moved)
+	saveForRecord(t, s, moved)
+	wantIDs(t, moved, "b x a")
+	wantNoFile(t, aiRecordPath(doc))
+	wantFailures(t, log, 0)
+}
+
+func TestRecordFailedCopyRetried(t *testing.T) {
+	s, log := recordService(t, t.TempDir())
+	dir := t.TempDir()
+	doc, copied := filepath.Join(dir, "paper.md"), filepath.Join(dir, "copy.md")
+	openForRecord(t, s, doc)
+	s.recordInserted(recordEntry("a"))
+	writeRecord(t, aiRecordPath(copied), "{")
+	saveForRecord(t, s, copied) // fails the test if Save does
+	saveForRecord(t, s, copied)
+
+	writeRecord(t, aiRecordPath(copied), `{"format": 1, "entries": [{"id": "x"}]}`)
+	saveForRecord(t, s, copied)
+	saveForRecord(t, s, copied)
+	wantIDs(t, copied, "x a")
+	wantIDs(t, doc, "a")
+	wantFailures(t, log, 0)
+}
+
+func TestRecordFailedMoveThenRenamedAgain(t *testing.T) {
+	s, log, dir, doc, moved := movedFromDamaged(t)
+	s.recordInserted(recordEntry("b"))
+	again := filepath.Join(dir, "again.md")
+	renameForRecord(t, s, log, again)
+	writeRecord(t, aiRecordPath(doc), mendedRecord)
+	saveForRecord(t, s, again)
+	wantIDs(t, again, "b x a")
+	wantNoFile(t, aiRecordPath(doc))
+	wantNoFile(t, aiRecordPath(moved))
+}
+
+// The copy gets the entries, and the renamed document still takes the file.
+func TestRecordFailedMoveThenSaveAs(t *testing.T) {
+	s, _, dir, doc, moved := movedFromDamaged(t)
+	copied := filepath.Join(dir, "copy.md")
+	saveForRecord(t, s, copied)
+	writeRecord(t, aiRecordPath(doc), mendedRecord)
+	saveForRecord(t, s, copied)
+	wantIDs(t, copied, "x a")
+	wantIDs(t, doc, "x a")
+	openForRecord(t, s, moved)
+	saveForRecord(t, s, moved)
+	wantIDs(t, moved, "x a")
+	wantNoFile(t, aiRecordPath(doc))
+}
+
+// A document now at the old path keeps the record there.
+func TestRecordFailedMoveLeavesAnotherDocumentsRecord(t *testing.T) {
+	for name, take := range map[string]func(*testing.T, *DocumentService, string){
+		"open": openForRecord,
+		"save": saveForRecord,
+		"create": func(t *testing.T, s *DocumentService, path string) {
+			s.access.grant(path)
+			if _, err := s.CreateDocument(path, "text", "", ""); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"another name for it": func(t *testing.T, s *DocumentService, path string) {
+			writeFile(t, path, "text")
+			link := filepath.Join(t.TempDir(), "link")
+			if err := os.Symlink(filepath.Dir(path), link); err != nil {
+				t.Fatal(err)
+			}
+			openForRecord(t, s, filepath.Join(link, filepath.Base(path)))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _, _, doc, moved := movedFromDamaged(t)
+			take(t, s, doc)
+			writeRecord(t, aiRecordPath(doc), mendedRecord)
+			openForRecord(t, s, moved)
+			saveForRecord(t, s, moved)
+			wantIDs(t, moved, "x a")
+			wantIDs(t, doc, "x a")
+		})
+	}
+}
+
+func TestRecordFailedMoveSourceGone(t *testing.T) {
+	s, _, _, doc, moved := movedFromDamaged(t)
+	if err := os.Remove(aiRecordPath(doc)); err != nil {
+		t.Fatal(err)
+	}
+	saveForRecord(t, s, moved)
+	writeRecord(t, aiRecordPath(doc), mendedRecord)
+	saveForRecord(t, s, moved)
+	wantIDs(t, doc, "x a")
+	wantNoFile(t, aiRecordPath(moved))
+}
+
+// A copy still to be made follows its source to a new name.
+func TestRecordFailedCopySourceMoves(t *testing.T) {
+	s, log := recordService(t, t.TempDir())
+	dir := realPath(t, t.TempDir())
+	doc, copied := filepath.Join(dir, "paper.md"), filepath.Join(dir, "copy.md")
+	openForRecord(t, s, doc)
+	s.recordInserted(recordEntry("a"))
+	writeRecord(t, aiRecordPath(copied), "{")
+	saveForRecord(t, s, copied)
+
+	openForRecord(t, s, doc)
+	renameForRecord(t, s, log, filepath.Join(dir, "moved.md"))
+	openForRecord(t, s, copied)
+	if err := os.Remove(aiRecordPath(copied)); err != nil {
+		t.Fatal(err)
+	}
+	saveForRecord(t, s, copied)
+	wantIDs(t, copied, "a")
+}
+
+// A save that comes while a move is being followed finds the record moved.
+func TestRecordSaveDuringMove(t *testing.T) {
+	s, _ := recordService(t, t.TempDir())
+	dir := realPath(t, t.TempDir())
+	doc, moved, copied := filepath.Join(dir, "paper.md"), filepath.Join(dir, "moved.md"), filepath.Join(dir, "copy.md")
+	openForRecord(t, s, doc)
+	s.recordInserted(recordEntry("a"))
+
+	release, done := make(chan struct{}), make(chan struct{})
+	s.docMu.Lock()
+	hook := s.onDocMoved
+	s.onDocMoved = func(from, to string) {
+		defer close(done)
+		<-release
+		hook(from, to)
+	}
+	s.docMu.Unlock()
+	if err := os.Rename(doc, moved); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return s.openDocPath() == moved }, 5*time.Second)
+	saveForRecord(t, s, copied)
+	close(release)
+	// The save may also have come before the hook, which is then not called.
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+	}
+	wantIDs(t, copied, "a")
+	wantIDs(t, moved, "a")
+	wantNoFile(t, aiRecordPath(doc))
+}

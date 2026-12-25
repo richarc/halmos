@@ -29,10 +29,75 @@ type aiRecordKeeper struct {
 	// unwritten holds, by document path, the entries that could not be
 	// written. Each has been reported, and is tried again at the next save.
 	unwritten map[string][]aiRecordEntry
+	// unmerged holds, by document path, the records that could not be copied or
+	// moved to that document's. They are tried again at its next save.
+	unmerged map[string][]recordMerge
+}
+
+// recordMerge is a merge still to be made from the record of the document at
+// from, which is removed afterwards if move is set.
+type recordMerge struct {
+	from string
+	move bool
 }
 
 func newAIRecordKeeper(pendingPath string) *aiRecordKeeper {
-	return &aiRecordKeeper{pendingPath: pendingPath, unwritten: map[string][]aiRecordEntry{}}
+	return &aiRecordKeeper{
+		pendingPath: pendingPath,
+		unwritten:   map[string][]aiRecordEntry{},
+		unmerged:    map[string][]recordMerge{},
+	}
+}
+
+// sameRecord reports whether the documents at a and b have one record between
+// them, by name or because the two paths lead to one file.
+func sameRecord(a, b string) bool {
+	return aiRecordPath(a) == aiRecordPath(b) || samePlace(a, b) || samePlace(aiRecordPath(a), aiRecordPath(b))
+}
+
+func samePlace(a, b string) bool {
+	ai, errA := os.Stat(a)
+	bi, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(ai, bi)
+}
+
+// remember keeps a merge into the record of the document at to for later.
+func (k *aiRecordKeeper) remember(to string, m recordMerge) {
+	others := slices.DeleteFunc(k.unmerged[to], func(o recordMerge) bool { return o.from == m.from })
+	k.unmerged[to] = append(others, m)
+}
+
+// claim is told that docPath is now the open document's. Its record is no
+// longer another document's to take away, only to copy.
+func (k *aiRecordKeeper) claim(docPath string) {
+	for to, merges := range k.unmerged {
+		for i, m := range merges {
+			if to != docPath && m.move && sameRecord(m.from, docPath) {
+				merges[i].move = false
+			}
+		}
+	}
+}
+
+// merge makes a merge, or remembers it when it fails. One whose source has
+// gone counts as made.
+func (k *aiRecordKeeper) merge(to string, m recordMerge) {
+	if err := mergeAIRecord(m.from, to, m.move); err != nil {
+		log.Printf("ai: copying or moving the AI-use record: %v", err)
+		k.remember(to, m)
+		return
+	}
+	if !m.move {
+		return
+	}
+	// What others still wait for from there is now here.
+	for _, merges := range k.unmerged {
+		for i := range merges {
+			if merges[i].from == m.from {
+				merges[i].from = to
+			}
+		}
+	}
 }
 
 // joinEntries is a and what b adds to it, in a new slice.
@@ -63,27 +128,37 @@ func (k *aiRecordKeeper) write(docPath string, fresh []aiRecordEntry) (failed bo
 // saved follows a save of the document at from ("" for an untitled one) to to.
 // The caller holds mu.
 func (k *aiRecordKeeper) saved(from, to string) (failed bool) {
+	k.claim(to)
 	if from != "" && from != to {
-		if err := mergeAIRecord(from, to, false); err != nil {
-			log.Printf("ai: copying the AI-use record: %v", err)
+		// The copy lacks what from's record still waits for, too.
+		for _, m := range k.unmerged[from] {
+			k.remember(to, recordMerge{from: m.from})
 		}
+		k.remember(to, recordMerge{from: from})
 		if left := k.unwritten[from]; len(left) > 0 {
 			k.unwritten[to] = joinEntries(k.unwritten[to], left)
 		}
+	}
+	merges := k.unmerged[to]
+	delete(k.unmerged, to)
+	for _, m := range merges {
+		k.merge(to, m)
 	}
 	fresh := k.untitled
 	k.untitled = nil
 	return k.write(to, fresh)
 }
 
-// move follows a document that was renamed or moved.
-func (k *aiRecordKeeper) move(from, to string) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	if err := mergeAIRecord(from, to, true); err != nil {
-		log.Printf("ai: moving the AI-use record: %v", err)
+// moved follows a document that was renamed or moved. The caller holds mu.
+func (k *aiRecordKeeper) moved(from, to string) {
+	k.claim(to)
+	merges := k.unmerged[from]
+	delete(k.unmerged, from)
+	for _, m := range merges {
+		k.remember(to, m)
 	}
-	if left := k.unwritten[from]; len(left) > 0 && from != to {
+	k.merge(to, recordMerge{from: from, move: true})
+	if left := k.unwritten[from]; len(left) > 0 {
 		k.unwritten[to] = joinEntries(k.unwritten[to], left)
 		delete(k.unwritten, from)
 	}
@@ -95,6 +170,14 @@ func (k *aiRecordKeeper) dropUntitled() {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.untitled = nil
+}
+
+// opened follows the opening or making of the document at docPath.
+func (k *aiRecordKeeper) opened(docPath string) {
+	k.dropUntitled()
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.claim(docPath)
 }
 
 // writePending makes the copy on disk hold what is held now. With nothing held
