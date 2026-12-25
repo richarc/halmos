@@ -14,14 +14,19 @@ import (
 // instead of being reimplemented in TypeScript where the two would drift.
 const localImageRoute = "/_hermes/image"
 
-// localImages serves images that live beside the user's document.
+// localImagesFor serves images that live beside the open document, as
+// access knows it.
 //
 // The webview loads the embedded frontend bundle, so a document-relative
 // `<img src>` would otherwise resolve against that bundle and 404 — which is
 // exactly what it did until this route existed. Everything that is not this
 // route falls through untouched; the middleware sits in front of every asset
 // request and must stay invisible to all of them.
-func localImages(next http.Handler) http.Handler {
+func localImagesFor(access *fileAccess) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler { return localImages(access, next) }
+}
+
+func localImages(access *fileAccess, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != localImageRoute {
 			next.ServeHTTP(w, r)
@@ -29,8 +34,11 @@ func localImages(next http.Handler) http.Handler {
 		}
 
 		query := r.URL.Query()
-		path, mime, ok := localImageFile(query.Get("src"), query.Get("doc"))
-		if !ok {
+		doc := query.Get("doc")
+		path, mime, ok := localImageFile(query.Get("src"), doc)
+		// doc must be the open document: any other would let the request
+		// pick the folder.
+		if !ok || !access.readsBeside(doc) {
 			http.NotFound(w, r)
 			return
 		}

@@ -16,6 +16,7 @@ func openTracked(t *testing.T, content string) (*DocumentService, string) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	s.access.grant(path)
 	if _, err := s.OpenPath(path); err != nil {
 		t.Fatalf("OpenPath: %v", err)
 	}

@@ -29,6 +29,8 @@ type TutorialService struct {
 	docsDir  string // where the folder is suggested: ~/Documents
 	deadline time.Duration
 	now      func() time.Time
+	// The folders and entries handed to the frontend (see fileaccess.go).
+	access *fileAccess
 }
 
 const (
@@ -63,7 +65,7 @@ type tutorialMarker struct {
 	Created  string `json:"created"`
 }
 
-func NewTutorialService(dataDir string) *TutorialService {
+func NewTutorialService(dataDir string, access *fileAccess) *TutorialService {
 	var client *styleClient
 	if origin, err := portalOrigin(); err != nil {
 		log.Printf("tutorial: portal origin: %v", err)
@@ -74,13 +76,13 @@ func NewTutorialService(dataDir string) *TutorialService {
 	if home, err := os.UserHomeDir(); err == nil {
 		docs = filepath.Join(home, "Documents")
 	}
-	return newTutorialServiceWith(dataDir, docs, client, appVersion(), tutorialDeadline)
+	return newTutorialServiceWith(dataDir, docs, client, appVersion(), tutorialDeadline, access)
 }
 
-func newTutorialServiceWith(dataDir, docsDir string, client *styleClient, version string, deadline time.Duration) *TutorialService {
+func newTutorialServiceWith(dataDir, docsDir string, client *styleClient, version string, deadline time.Duration, access *fileAccess) *TutorialService {
 	return &TutorialService{
 		client: client, version: version, memory: filepath.Join(dataDir, "tutorial.json"),
-		docsDir: docsDir, deadline: deadline, now: time.Now,
+		docsDir: docsDir, deadline: deadline, now: time.Now, access: access,
 	}
 }
 
@@ -101,8 +103,10 @@ func nextTutorialFolder(parent string) string {
 
 // State reports the remembered tutorial, if its folder still holds the
 // marker and the entry, and the folder a fresh one would go in.
+// Both are granted: the frontend opens the entry and creates in the folder.
 func (s *TutorialService) State() TutorialState {
 	st := TutorialState{Suggested: nextTutorialFolder(s.docsDir)}
+	s.access.grant(st.Suggested)
 	folder := s.remembered()
 	if folder == "" {
 		return st
@@ -120,6 +124,7 @@ func (s *TutorialService) State() TutorialState {
 		return st
 	}
 	st.Existing, st.ExistingEntry = folder, entry
+	s.access.grant(entry)
 	return st
 }
 
@@ -164,15 +169,27 @@ func (s *TutorialService) ChooseLocation() (string, error) {
 	if err != nil || parent == "" {
 		return "", err
 	}
-	return nextTutorialFolder(parent), nil
+	return s.chosenLocation(parent), nil
 }
 
-// Create writes a tutorial to folder, which must not exist or be empty, and
-// returns its entry. Getting it never fails: any trouble online ends in the
-// bundled copy. Only writing it can fail.
+// chosenLocation is the folder ChooseLocation returns for the parent the
+// author picked, granted so Create may write it.
+func (s *TutorialService) chosenLocation(parent string) string {
+	folder := nextTutorialFolder(parent)
+	s.access.grant(folder)
+	return folder
+}
+
+// Create writes a tutorial to folder, which must be one State or
+// ChooseLocation returned and must not exist or be empty, and returns its
+// entry, granted for opening. Getting it never fails: any trouble online
+// ends in the bundled copy. Only writing it can fail.
 func (s *TutorialService) Create(folder string) (TutorialResult, error) {
 	if !filepath.IsAbs(folder) {
 		return TutorialResult{}, errors.New("the folder is not a full path")
+	}
+	if !s.access.chosen(folder) {
+		return TutorialResult{}, errNotChosen
 	}
 	folder = filepath.Clean(folder)
 	content, needsUpdate := s.online()
@@ -187,7 +204,9 @@ func (s *TutorialService) Create(folder string) (TutorialResult, error) {
 		return TutorialResult{}, err
 	}
 	s.remember(folder)
-	return TutorialResult{Entry: filepath.Join(folder, content.Entry), Bundled: content.Source == "bundled", NeedsUpdate: needsUpdate}, nil
+	entry := filepath.Join(folder, content.Entry)
+	s.access.grant(entry)
+	return TutorialResult{Entry: entry, Bundled: content.Source == "bundled", NeedsUpdate: needsUpdate}, nil
 }
 
 // online is the portal's tutorial, or nil when the bundled copy should be

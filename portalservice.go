@@ -323,9 +323,7 @@ type ExportImage struct {
 // docPath must be the open document, or it is not_found: src resolves
 // against it, so any other would let the caller pick the folder.
 func (s *PortalService) ReadExportImage(docPath, src string) ExportImage {
-	// isOpenDoc cleans, so with nothing open "." would pass for "", and then
-	// resolve against the working directory.
-	if (docPath != "" && filepath.Clean(docPath) == ".") || !s.access.isOpenDoc(docPath) {
+	if !s.access.readsBeside(docPath) {
 		return ExportImage{Error: "not_found"}
 	}
 	path, _, ok := localImageFile(src, docPath)

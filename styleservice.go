@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/xml"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -22,6 +23,10 @@ type StyleService struct {
 	lib    *styleLibrary
 	client *styleClient // nil when the portal origin is misconfigured
 	now    func() time.Time
+
+	// The open document, which a style file named in it is resolved
+	// against (see fileaccess.go).
+	access *fileAccess
 
 	// Called after the library changes, so the Citation Style menu can list
 	// what was installed. Set once during startup.
@@ -46,18 +51,18 @@ const styleIndexMaxAge = time.Hour
 
 // NewStyleService keeps its library under dataDir/styles and talks to the
 // same portal as PortalService.
-func NewStyleService(dataDir string) *StyleService {
+func NewStyleService(dataDir string, access *fileAccess) *StyleService {
 	var client *styleClient
 	if origin, err := portalOrigin(); err != nil {
 		log.Printf("styles: %v", err)
 	} else {
 		client = newStyleClient(origin, appVersion(), nil)
 	}
-	return newStyleServiceWith(&styleLibrary{dir: filepath.Join(dataDir, "styles")}, client, time.Now)
+	return newStyleServiceWith(&styleLibrary{dir: filepath.Join(dataDir, "styles")}, client, time.Now, access)
 }
 
-func newStyleServiceWith(lib *styleLibrary, client *styleClient, now func() time.Time) *StyleService {
-	return &StyleService{lib: lib, client: client, now: now, preview: map[string][]byte{}}
+func newStyleServiceWith(lib *styleLibrary, client *styleClient, now func() time.Time, access *fileAccess) *StyleService {
+	return &StyleService{lib: lib, client: client, now: now, access: access, preview: map[string][]byte{}}
 }
 
 // StyleIndexStatus is what the window needs before its first search. Error
@@ -445,7 +450,11 @@ type ResolvedStyle struct {
 // parent_missing, not_found, offline, busy, invalid or unwritable.
 func (s *StyleService) ResolveStyle(csl, docPath string, fetch bool) ResolvedStyle {
 	if strings.HasSuffix(strings.ToLower(csl), ".csl") {
-		data, err := os.ReadFile(resolveAgainstDoc(csl, docPath))
+		// A file beside another document reads as a missing one does.
+		if !s.access.readsBeside(docPath) {
+			return ResolvedStyle{Error: "unreadable"}
+		}
+		data, err := readStyleFile(resolveAgainstDoc(csl, docPath))
 		if err != nil {
 			return ResolvedStyle{Error: "unreadable"}
 		}
@@ -468,6 +477,20 @@ func (s *StyleService) ResolveStyle(csl, docPath string, fetch bool) ResolvedSty
 		return ResolvedStyle{XML: got.XML, Title: title}
 	}
 	return s.resolveID(csl, fetch, false)
+}
+
+// readStyleFile reads a .csl file, refusing one whose symlink leads to any
+// other kind of file, as bibliographyFile does for .bib: the name comes from
+// a document, and a document can come from anyone.
+func readStyleFile(path string) ([]byte, error) {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return nil, err
+	}
+	if !strings.EqualFold(filepath.Ext(target), ".csl") {
+		return nil, errors.New("not a citation style file")
+	}
+	return os.ReadFile(target)
 }
 
 func (s *StyleService) resolveID(id string, fetch, asParent bool) ResolvedStyle {

@@ -82,8 +82,8 @@ func main() {
 	palette := newCommandService(commands, filepath.Dir(recentsPath))
 	// Find a Style…: the CSL repository's styles through the portal, and
 	// the library of those installed (styleservice.go).
-	styles := NewStyleService(filepath.Dir(recentsPath))
-	tutorial := NewTutorialService(filepath.Dir(recentsPath))
+	styles := NewStyleService(filepath.Dir(recentsPath), docs.access)
+	tutorial := NewTutorialService(filepath.Dir(recentsPath), docs.access)
 	// The user's own AI provider key, kept in the Keychain (aikeyservice.go).
 	aiKeys := NewAIKeyService(docs.settings)
 
@@ -115,7 +115,7 @@ func main() {
 			// Serves images living beside the user's document. Without it a
 			// document-relative <img src> resolves against the embedded
 			// bundle and 404s. See localimages.go.
-			Middleware: localImages,
+			Middleware: localImagesFor(docs.access),
 		},
 		Mac: application.MacOptions{
 			// False so closing the window leaves Hermes running in the Dock
@@ -167,6 +167,8 @@ func main() {
 	// frontend's usual confirm, as Open Recent does.
 	app.Event.OnApplicationEvent(events.Common.ApplicationOpenedWithFile, func(e *application.ApplicationEvent) {
 		p := e.Context().Filename()
+		// Finder handed this path over: the author chose it.
+		docs.access.grant(p)
 		if p == "" || !docs.launch.arrive(p) {
 			return
 		}

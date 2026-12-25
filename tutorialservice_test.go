@@ -16,7 +16,7 @@ func testTutorialService(t *testing.T, h http.HandlerFunc, version string, deadl
 	t.Helper()
 	c, _ := testStyleClient(t, h)
 	docs := t.TempDir()
-	return newTutorialServiceWith(t.TempDir(), docs, c, version, deadline), docs
+	return newTutorialServiceWith(t.TempDir(), docs, c, version, deadline, newTestAccess("")), docs
 }
 
 func TestNextTutorialFolder(t *testing.T) {
@@ -101,6 +101,7 @@ func TestCreateTutorialOnline(t *testing.T) {
 	n := 0
 	s, docs := testTutorialService(t, serveTutorial(t, m, files, &n), "0.16.0", time.Second)
 	folder := filepath.Join(docs, "Halmos Tutorial")
+	s.access.grant(folder)
 	res, err := s.Create(folder)
 	if err != nil {
 		t.Fatal(err)
@@ -137,6 +138,7 @@ func TestCreateTutorialFallsBack(t *testing.T) {
 	for name, tc := range cases {
 		s, docs := testTutorialService(t, tc.h, "0.16.0", time.Second)
 		folder := filepath.Join(docs, "Halmos Tutorial")
+		s.access.grant(folder)
 		res, err := s.Create(folder)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -160,6 +162,7 @@ func TestCreateTutorialDeadlineFallsBack(t *testing.T) {
 		}
 	}, "0.16.0", 50*time.Millisecond)
 	start := time.Now()
+	s.access.grant(filepath.Join(docs, "Halmos Tutorial"))
 	res, err := s.Create(filepath.Join(docs, "Halmos Tutorial"))
 	if err != nil || !res.Bundled {
 		t.Fatalf("%+v %v", res, err)
@@ -176,6 +179,7 @@ func TestCreateTutorialWriteError(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = os.WriteFile(filepath.Join(folder, "x.md"), nil, 0o644)
+	s.access.grant(folder)
 	if _, err := s.Create(folder); err == nil {
 		t.Fatal("no error for a folder with files")
 	}
@@ -189,6 +193,7 @@ func TestStateForgetsMissingFolder(t *testing.T) {
 	n := 0
 	s, docs := testTutorialService(t, serveTutorial(t, m, files, &n), "0.16.0", time.Second)
 	folder := filepath.Join(docs, "Halmos Tutorial")
+	s.access.grant(folder)
 	if _, err := s.Create(folder); err != nil {
 		t.Fatal(err)
 	}
@@ -230,5 +235,58 @@ func TestWriteTutorialCleansUpAfterAFailure(t *testing.T) {
 	writeNewFileFn = writeNewFile
 	if err := writeTutorial(existing, sampleContent(), time.Now()); err != nil {
 		t.Fatalf("retry: %v", err)
+	}
+}
+
+// Create writes only into a folder Go handed out.
+func TestTutorialCreateUngranted(t *testing.T) {
+	m, files := goodTutorial()
+	n := 0
+	s, _ := testTutorialService(t, serveTutorial(t, m, files, &n), "0.16.0", time.Second)
+	folder := filepath.Join(t.TempDir(), "LaunchAgents")
+	if _, err := s.Create(folder); !errors.Is(err, errNotChosen) {
+		t.Fatalf("Create = %v, want errNotChosen", err)
+	}
+	if _, err := os.Lstat(folder); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("folder made: %v", err)
+	}
+}
+
+// The folder ChooseLocation returns is granted as the panel answers; the
+// entry Create returns then opens, and so does an earlier one State offers.
+func TestTutorialCreateFromChooseLocation(t *testing.T) {
+	m, files := goodTutorial()
+	n := 0
+	docs := newTestService(t)
+	c, _ := testStyleClient(t, serveTutorial(t, m, files, &n))
+	s := newTutorialServiceWith(t.TempDir(), t.TempDir(), c, "0.16.0", time.Second, docs.access)
+
+	// What ChooseLocation does with the panel's answer.
+	folder := s.chosenLocation(t.TempDir())
+	res, err := s.Create(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := docs.OpenPath(res.Entry); err != nil {
+		t.Fatalf("OpenPath(entry): %v", err)
+	}
+
+	// A new run: grants are gone, State offers the earlier entry.
+	docs2 := newTestService(t)
+	again := newTutorialServiceWith(filepath.Dir(s.memory), t.TempDir(), c, "0.16.0", time.Second, docs2.access)
+	st := again.State()
+	if st.ExistingEntry != res.Entry {
+		t.Fatalf("state %+v", st)
+	}
+	if _, err := docs2.OpenPath(st.ExistingEntry); err != nil {
+		t.Fatalf("OpenPath(existing): %v", err)
+	}
+	// And the suggested folder takes a fresh one.
+	fresh, err := again.Create(st.Suggested)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := docs2.OpenPath(fresh.Entry); err != nil {
+		t.Fatalf("OpenPath(fresh): %v", err)
 	}
 }

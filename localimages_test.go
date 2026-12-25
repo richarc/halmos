@@ -98,7 +98,7 @@ func TestLocalImagesPassesEverythingElseThrough(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "/assets/index.js", nil)
 	rec := httptest.NewRecorder()
-	localImages(next).ServeHTTP(rec, req)
+	localImagesFor(newTestAccess(""))(next).ServeHTTP(rec, req)
 
 	if !reached {
 		t.Fatal("an unrelated request did not reach the next handler")
@@ -115,7 +115,7 @@ func TestLocalImagesServesAFileBesideTheDocument(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet,
 		localImageRoute+"?doc="+doc+"&src=fig1.png", nil)
 	rec := httptest.NewRecorder()
-	localImages(refuseHandler(t)).ServeHTTP(rec, req)
+	localImagesFor(newTestAccess(doc))(refuseHandler(t)).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -144,7 +144,7 @@ func TestLocalImagesAnswersAnUnchangedFileWith304(t *testing.T) {
 	url := localImageRoute + "?doc=" + doc + "&src=fig1.png"
 
 	first := httptest.NewRecorder()
-	localImages(refuseHandler(t)).ServeHTTP(first, httptest.NewRequest(http.MethodGet, url, nil))
+	localImagesFor(newTestAccess(doc))(refuseHandler(t)).ServeHTTP(first, httptest.NewRequest(http.MethodGet, url, nil))
 	stamp := first.Header().Get("Last-Modified")
 	if stamp == "" {
 		t.Fatal("first response carried no Last-Modified")
@@ -154,7 +154,7 @@ func TestLocalImagesAnswersAnUnchangedFileWith304(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, url, nil)
 	req.Header.Set("If-Modified-Since", stamp)
 	rec := httptest.NewRecorder()
-	localImages(refuseHandler(t)).ServeHTTP(rec, req)
+	localImagesFor(newTestAccess(doc))(refuseHandler(t)).ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotModified {
 		t.Fatalf("status = %d, want 304 for an unchanged file", rec.Code)
 	}
@@ -172,7 +172,7 @@ func TestLocalImagesAnswersAnUnchangedFileWith304(t *testing.T) {
 	req = httptest.NewRequest(http.MethodGet, url, nil)
 	req.Header.Set("If-Modified-Since", stamp)
 	rec = httptest.NewRecorder()
-	localImages(refuseHandler(t)).ServeHTTP(rec, req)
+	localImagesFor(newTestAccess(doc))(refuseHandler(t)).ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 once the file changed", rec.Code)
 	}
@@ -185,7 +185,7 @@ func TestLocalImagesReportsAMissingFile(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet,
 		localImageRoute+"?doc="+doc+"&src=absent.png", nil)
 	rec := httptest.NewRecorder()
-	localImages(refuseHandler(t)).ServeHTTP(rec, req)
+	localImagesFor(newTestAccess(doc))(refuseHandler(t)).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", rec.Code)
@@ -195,7 +195,7 @@ func TestLocalImagesReportsAMissingFile(t *testing.T) {
 func TestLocalImagesRefusesAnUnresolvableSource(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, localImageRoute+"?doc=&src=fig1.png", nil)
 	rec := httptest.NewRecorder()
-	localImages(refuseHandler(t)).ServeHTTP(rec, req)
+	localImagesFor(newTestAccess(""))(refuseHandler(t)).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", rec.Code)
@@ -216,7 +216,7 @@ func get(t *testing.T, doc, src string) *httptest.ResponseRecorder {
 	t.Helper()
 	q := url.Values{"doc": {doc}, "src": {src}}
 	rec := httptest.NewRecorder()
-	localImages(refuseHandler(t)).ServeHTTP(rec,
+	localImagesFor(newTestAccess(doc))(refuseHandler(t)).ServeHTTP(rec,
 		httptest.NewRequest(http.MethodGet, localImageRoute+"?"+q.Encode(), nil))
 	return rec
 }
@@ -319,6 +319,23 @@ func TestLocalImagesServesPDFFiguresAndOtherWebKitImages(t *testing.T) {
 		rec := get(t, doc, name)
 		if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != mime {
 			t.Errorf("%s: status %d, Content-Type %q; want 200 and %s", name, rec.Code, rec.Header().Get("Content-Type"), mime)
+		}
+	}
+}
+
+// The route serves images beside the open document only.
+func TestLocalImageRouteOtherDoc(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "fig1.png"), "PNGDATA")
+	access := newTestAccess(filepath.Join(t.TempDir(), "open.md"))
+
+	for _, doc := range []string{filepath.Join(dir, "main.md"), ".", ""} {
+		q := url.Values{"doc": {doc}, "src": {filepath.Join(dir, "fig1.png")}}
+		rec := httptest.NewRecorder()
+		localImagesFor(access)(refuseHandler(t)).ServeHTTP(rec,
+			httptest.NewRequest(http.MethodGet, localImageRoute+"?"+q.Encode(), nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("doc %q: status = %d, want 404", doc, rec.Code)
 		}
 	}
 }

@@ -29,9 +29,10 @@ export function ChooseLocation(): $CancellablePromise<string> {
 }
 
 /**
- * Create writes a tutorial to folder, which must not exist or be empty, and
- * returns its entry. Getting it never fails: any trouble online ends in the
- * bundled copy. Only writing it can fail.
+ * Create writes a tutorial to folder, which must be one State or
+ * ChooseLocation returned and must not exist or be empty, and returns its
+ * entry, granted for opening. Getting it never fails: any trouble online
+ * ends in the bundled copy. Only writing it can fail.
  */
 export function Create(folder: string): $CancellablePromise<$models.TutorialResult> {
     return $Call.ByID(1156738843, folder);
@@ -40,6 +41,7 @@ export function Create(folder: string): $CancellablePromise<$models.TutorialResu
 /**
  * State reports the remembered tutorial, if its folder still holds the
  * marker and the entry, and the folder a fresh one would go in.
+ * Both are granted: the frontend opens the entry and creates in the folder.
  */
 export function State(): $CancellablePromise<$models.TutorialState> {
     return $Call.ByID(2937595948);

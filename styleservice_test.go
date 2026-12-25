@@ -112,7 +112,7 @@ func testStyleService(t *testing.T, srv *styleServer) (*StyleService, *fakeClock
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "styles")
 	clock := &fakeClock{t: time.Date(2026, 10, 29, 9, 0, 0, 0, time.UTC)}
-	svc := newStyleServiceWith(&styleLibrary{dir: dir}, newStyleClient(srv.srv.URL, "", srv.srv.Client()), clock.now)
+	svc := newStyleServiceWith(&styleLibrary{dir: dir}, newStyleClient(srv.srv.URL, "", srv.srv.Client()), clock.now, newTestAccess(""))
 	return svc, clock, dir
 }
 
@@ -134,7 +134,7 @@ func TestLoadIndexFetchesThenUsesCache(t *testing.T) {
 		t.Fatalf("within the hour: %d requests", srv.count())
 	}
 	// A fresh service reads the cache from disk.
-	again := newStyleServiceWith(&styleLibrary{dir: dir}, svc.client, clock.now)
+	again := newStyleServiceWith(&styleLibrary{dir: dir}, svc.client, clock.now, newTestAccess(""))
 	if st := again.LoadIndex(); !st.Ready || srv.count() != 1 {
 		t.Fatalf("from disk: %+v, %d requests", st, srv.count())
 	}
@@ -161,7 +161,7 @@ func TestLoadIndexOfflineWithAndWithoutCache(t *testing.T) {
 		t.Fatalf("with cache: %+v", st)
 	}
 	svc.bg.Wait()
-	empty := newStyleServiceWith(&styleLibrary{dir: filepath.Join(dir, "none")}, svc.client, clock.now)
+	empty := newStyleServiceWith(&styleLibrary{dir: filepath.Join(dir, "none")}, svc.client, clock.now, newTestAccess(""))
 	if st := empty.LoadIndex(); st.Ready || st.Error != "offline" {
 		t.Fatalf("without cache: %+v", st)
 	}
@@ -292,6 +292,7 @@ func TestResolveFileResolvesAgainstDocument(t *testing.T) {
 	svc, _, _ := testStyleService(t, srv)
 	dir := t.TempDir()
 	docPath := filepath.Join(dir, "paper.md")
+	svc.access = newTestAccess(docPath)
 	stylePath := filepath.Join(dir, "my.csl")
 	if err := os.WriteFile(stylePath, []byte(natureXML), 0o644); err != nil {
 		t.Fatal(err)
@@ -314,6 +315,7 @@ func TestResolveDependentFile(t *testing.T) {
 	svc, _, _ := testStyleService(t, srv)
 	dir := t.TempDir()
 	docPath := filepath.Join(dir, "paper.md")
+	svc.access = newTestAccess(docPath)
 	if err := os.WriteFile(filepath.Join(dir, "nc.csl"), []byte(natureCommsXML), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -322,6 +324,7 @@ func TestResolveDependentFile(t *testing.T) {
 	}
 	srv.srv.Close()
 	off, _, _ := testStyleService(t, srv)
+	off.access = svc.access
 	if got := off.ResolveStyle("nc.csl", docPath, true); got.Error != "parent_missing" {
 		t.Fatalf("offline: %+v", got)
 	}
@@ -429,7 +432,7 @@ func TestInstalledDoesNotReadTheIndex(t *testing.T) {
 	srv := newStyleServer(t)
 	svc, clock, dir := testStyleService(t, srv)
 	svc.InstallStyle("nature-communications")
-	fresh := newStyleServiceWith(&styleLibrary{dir: dir}, svc.client, clock.now)
+	fresh := newStyleServiceWith(&styleLibrary{dir: dir}, svc.client, clock.now, newTestAccess(""))
 	if got := fresh.Installed(); len(got) != 1 || got[0].Title != "Nature Communications" {
 		t.Fatalf("got %+v", got)
 	}
@@ -466,11 +469,50 @@ func TestDependentFileParentIsNotChosen(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "nc.csl"), []byte(natureCommsXML), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	svc.access = newTestAccess(filepath.Join(dir, "paper.md"))
 	got := svc.ResolveStyle("nc.csl", filepath.Join(dir, "paper.md"), true)
 	if got.XML != natureXML || !got.Installed || got.Title != "Nature" {
 		t.Fatalf("got %+v", got)
 	}
 	if inst := svc.Installed(); len(inst) != 0 {
 		t.Fatalf("parent listed as chosen: %+v", inst)
+	}
+}
+
+// A .csl file beside another document is not read.
+func TestResolveStyleOtherDoc(t *testing.T) {
+	srv := newStyleServer(t)
+	svc, _, _ := testStyleService(t, srv)
+	svc.access = newTestAccess(filepath.Join(t.TempDir(), "open.md"))
+	dir := t.TempDir()
+	stylePath := filepath.Join(dir, "my.csl")
+	if err := os.WriteFile(stylePath, []byte(natureXML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, docPath := range []string{filepath.Join(dir, "paper.md"), ".", ""} {
+		for _, p := range []string{"my.csl", stylePath} {
+			if got := svc.ResolveStyle(p, docPath, true); got.Error != "unreadable" || got.XML != "" {
+				t.Errorf("docPath %q, %s: %+v", docPath, p, got)
+			}
+		}
+	}
+}
+
+// A .csl name that is a symlink to any other file is not read.
+func TestResolveStyleSymlinkToNonCSL(t *testing.T) {
+	srv := newStyleServer(t)
+	svc, _, _ := testStyleService(t, srv)
+	dir := t.TempDir()
+	docPath := filepath.Join(dir, "paper.md")
+	svc.access = newTestAccess(docPath)
+	secret := filepath.Join(dir, "secret.txt")
+	if err := os.WriteFile(secret, []byte(natureXML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(dir, "my.csl")); err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.ResolveStyle("my.csl", docPath, true); got.Error != "unreadable" || got.XML != "" {
+		t.Fatalf("got %+v", got)
 	}
 }

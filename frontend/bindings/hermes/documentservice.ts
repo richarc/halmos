@@ -75,6 +75,10 @@ export function CloseWindow(): $CancellablePromise<void> {
  * conditional; the document itself is always written, since the save panel
  * has already confirmed any replacement.
  * 
+ * path must be one the author chose. A bibliography is only ever written in
+ * the document's own folder, under a plain `.bib` name; a bibName leading
+ * elsewhere may only point, with no seed, at a file that is already there.
+ * 
  * Split from the dialog so it is testable without one, the same reason
  * feedbackURL and closeRequest are separate from what calls them.
  */
@@ -133,6 +137,10 @@ export function Open(): $CancellablePromise<$models.Document> {
     return $Call.ByID(4179904212);
 }
 
+/**
+ * OpenPath reads a document the author chose: one Go handed out (the open
+ * panel, Finder, the tutorial) or a recent one (see fileaccess.go).
+ */
 export function OpenPath(path: string): $CancellablePromise<$models.Document> {
     return $Call.ByID(3640861155, path);
 }
@@ -165,6 +173,10 @@ export function Quit(): $CancellablePromise<void> {
     return $Call.ByID(2527160883);
 }
 
+/**
+ * ReadBibliography reads a .bib the document at docPath names. docPath must
+ * be the open document (readsBeside), or the file reads as missing.
+ */
 export function ReadBibliography(path: string, docPath: string): $CancellablePromise<string> {
     return $Call.ByID(3582225424, path, docPath);
 }
@@ -172,7 +184,8 @@ export function ReadBibliography(path: string, docPath: string): $CancellablePro
 /**
  * ReadImageDataURI returns an image beside the document as a data: URI, so an
  * exported page carries its images with it. It reads only what the
- * /_hermes/image route would serve (localImageFile).
+ * /_hermes/image route would serve: an image (localImageFile) beside the
+ * open document.
  */
 export function ReadImageDataURI(docPath: string, src: string): $CancellablePromise<string> {
     return $Call.ByID(3258348813, docPath, src);
@@ -193,7 +206,8 @@ export function RecoverDraft(docPath: string): $CancellablePromise<$models.Draft
 }
 
 /**
- * Save writes content to path. When path is the tracked document and
+ * Save writes content to path, which must be the open document or one the
+ * author chose (see fileaccess.go). When path is the tracked document and
  * overwrite is false, it first reads the file, and if another program has
  * changed it since the editor last matched it, returns a conflict without
  * writing. A missing file is not a conflict: saving recreates it. Any other
@@ -211,7 +225,8 @@ export function SaveAs(content: string): $CancellablePromise<string> {
  * SavePastedImage writes clipboard image bytes into an images/ folder beside
  * the document and returns the path relative to the document, with forward
  * slashes, ready to put in a markdown image link. An unsaved document has no
- * folder to write beside, so it is refused.
+ * folder to write beside, so it is refused, as is any document but the open
+ * one.
  */
 export function SavePastedImage(docPath: string, data: string | null, ext: string): $CancellablePromise<string> {
     return $Call.ByID(2500029237, docPath, data, ext);
@@ -261,9 +276,10 @@ export function TakeLaunchFile(): $CancellablePromise<string> {
 }
 
 /**
- * WatchBibliography (re)arms the single bibliography watcher. An empty path
- * stops watching. The goroutine polls mtime+size and notifies on change; a
- * missing file keeps polling and notifies when it appears.
+ * WatchBibliography (re)arms the single bibliography watcher. An empty path,
+ * or a docPath that is not the open document, stops watching. The goroutine
+ * polls mtime+size and notifies on change; a missing file keeps polling and
+ * notifies when it appears.
  */
 export function WatchBibliography(path: string, docPath: string): $CancellablePromise<void> {
     return $Call.ByID(3958672815, path, docPath);
@@ -284,7 +300,8 @@ export function WriteDraft(docPath: string, content: string): $CancellablePromis
 }
 
 /**
- * WriteHTMLExport writes the exported page atomically, like a save.
+ * WriteHTMLExport writes the exported page atomically, like a save, to a path
+ * the author chose.
  */
 export function WriteHTMLExport(path: string, html: string): $CancellablePromise<void> {
     return $Call.ByID(3810125268, path, html);

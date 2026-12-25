@@ -19,8 +19,10 @@ func TestReadImageDataURIEncodesBesideDocument(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := filepath.Join(dir, "paper.md")
+	s := newTestService(t)
+	openTestDoc(t, s, doc)
 
-	got, err := (&DocumentService{}).ReadImageDataURI(doc, "images/fig.png")
+	got, err := s.ReadImageDataURI(doc, "images/fig.png")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,7 +32,7 @@ func TestReadImageDataURIEncodesBesideDocument(t *testing.T) {
 	}
 
 	// An absolute source stands, as it does for the image route.
-	abs, err := (&DocumentService{}).ReadImageDataURI("", filepath.Join(dir, "images", "fig.png"))
+	abs, err := s.ReadImageDataURI(doc, filepath.Join(dir, "images", "fig.png"))
 	if err != nil || abs != want {
 		t.Fatalf("absolute source: got %q, %v", abs, err)
 	}
@@ -39,7 +41,7 @@ func TestReadImageDataURIEncodesBesideDocument(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "Photo.JPG"), []byte("jpeg"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	jpg, err := (&DocumentService{}).ReadImageDataURI(doc, "Photo.JPG")
+	jpg, err := s.ReadImageDataURI(doc, "Photo.JPG")
 	if err != nil || !strings.HasPrefix(jpg, "data:image/jpeg;base64,") {
 		t.Fatalf("jpeg: got %q, %v", jpg, err)
 	}
@@ -54,7 +56,8 @@ func TestReadImageDataURIRejectsNonImage(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc := filepath.Join(dir, "paper", "paper.md")
-	s := &DocumentService{}
+	s := newTestService(t)
+	openTestDoc(t, s, doc)
 
 	if got, err := s.ReadImageDataURI(doc, "../secrets.txt"); err == nil {
 		t.Fatalf("expected an error for a non-image, got %q", got)
@@ -116,4 +119,18 @@ func TestWriteHTMLExportUnchosen(t *testing.T) {
 		t.Errorf("WriteHTMLExport = %v, want errNotChosen", err)
 	}
 	absent(t, path)
+}
+
+// A docPath that is not the open document reads nothing.
+func TestReadImageDataURIOtherDoc(t *testing.T) {
+	s := newTestService(t)
+	openTestDoc(t, s, filepath.Join(t.TempDir(), "paper.md"))
+	other := t.TempDir()
+	writeFile(t, filepath.Join(other, "fig.png"), "PNG")
+
+	for _, docPath := range []string{filepath.Join(other, "other.md"), ".", ""} {
+		if got, err := s.ReadImageDataURI(docPath, filepath.Join(other, "fig.png")); err == nil {
+			t.Errorf("docPath %q: got %q", docPath, got)
+		}
+	}
 }

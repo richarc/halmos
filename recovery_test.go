@@ -430,6 +430,7 @@ func openForDraft(t *testing.T, s *DocumentService, text string) string {
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	s.access.grant(path)
 	if _, err := s.OpenPath(path); err != nil {
 		t.Fatalf("OpenPath: %v", err)
 	}

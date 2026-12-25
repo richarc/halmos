@@ -56,7 +56,9 @@ func TestMarshalErrorFileError(t *testing.T) {
 
 func TestOpenPathMissingFileIsNotFound(t *testing.T) {
 	s := newTestService(t)
-	_, err := s.OpenPath(filepath.Join(t.TempDir(), "gone.md"))
+	path := filepath.Join(t.TempDir(), "gone.md")
+	s.access.grant(path)
+	_, err := s.OpenPath(path)
 	var fe *FileError
 	if !errors.As(err, &fe) || fe.Code != "not-found" {
 		t.Fatalf("got %v", err)

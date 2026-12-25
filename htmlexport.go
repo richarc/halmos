@@ -64,13 +64,14 @@ func (s *DocumentService) WriteHTMLExport(path, html string) error {
 
 // ReadImageDataURI returns an image beside the document as a data: URI, so an
 // exported page carries its images with it. It reads only what the
-// /_hermes/image route would serve (localImageFile).
+// /_hermes/image route would serve: an image (localImageFile) beside the
+// open document.
 func (s *DocumentService) ReadImageDataURI(docPath, src string) (string, error) {
 	if _, ok := localImagePath(src, docPath); !ok {
 		return "", errors.New("the image source cannot be resolved")
 	}
 	path, mime, ok := localImageFile(src, docPath)
-	if !ok {
+	if !ok || !s.access.readsBeside(docPath) {
 		return "", fmt.Errorf("%s is not an image that can be read", filepath.Base(src))
 	}
 	data, err := os.ReadFile(path)

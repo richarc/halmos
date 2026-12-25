@@ -104,7 +104,14 @@ func NewDocumentService(recentsPath string) *DocumentService {
 	return s
 }
 
+// OpenPath reads a document the author chose: one Go handed out (the open
+// panel, Finder, the tutorial) or a recent one (see fileaccess.go).
 func (s *DocumentService) OpenPath(path string) (Document, error) {
+	if !s.access.chosen(path) {
+		return Document{}, fileError(errNotChosen, path)
+	}
+	// Read the path that was checked, as Save writes it.
+	path = filepath.Clean(path)
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return Document{}, fileError(err, path)
@@ -241,6 +248,7 @@ func (s *DocumentService) Open() (Document, error) {
 	if err != nil || path == "" {
 		return Document{}, err
 	}
+	s.access.grant(path)
 	return s.OpenPath(path)
 }
 
@@ -643,8 +651,13 @@ func bibliographyFile(resolved string) error {
 	return nil
 }
 
+// ReadBibliography reads a .bib the document at docPath names. docPath must
+// be the open document (readsBeside), or the file reads as missing.
 func (s *DocumentService) ReadBibliography(path, docPath string) (string, error) {
 	resolved := resolveAgainstDoc(path, docPath)
+	if !s.access.readsBeside(docPath) {
+		return "", fileError(os.ErrNotExist, resolved)
+	}
 	if err := bibliographyFile(resolved); err != nil {
 		return "", fileError(err, resolved)
 	}
@@ -658,17 +671,20 @@ func (s *DocumentService) ReadBibliography(path, docPath string) (string, error)
 	return string(data), nil
 }
 
-// WatchBibliography (re)arms the single bibliography watcher. An empty path
-// stops watching. The goroutine polls mtime+size and notifies on change; a
-// missing file keeps polling and notifies when it appears.
+// WatchBibliography (re)arms the single bibliography watcher. An empty path,
+// or a docPath that is not the open document, stops watching. The goroutine
+// polls mtime+size and notifies on change; a missing file keeps polling and
+// notifies when it appears.
 func (s *DocumentService) WatchBibliography(path, docPath string) {
+	// Before watchMu: readsBeside takes docMu.
+	beside := s.access.readsBeside(docPath)
 	s.watchMu.Lock()
 	defer s.watchMu.Unlock()
 	if s.watchCancel != nil {
 		s.watchCancel()
 		s.watchCancel = nil
 	}
-	if path == "" {
+	if path == "" || !beside {
 		return
 	}
 	resolved := resolveAgainstDoc(path, docPath)

@@ -55,3 +55,15 @@ func (a *fileAccess) isOpenDoc(path string) bool {
 	// Clean turns "" into ".", on both sides alike.
 	return filepath.Clean(path) == filepath.Clean(a.openDoc())
 }
+
+// readsBeside reports whether a reader may resolve the paths a document
+// names against docPath: only the open document's, or "" for the untitled
+// one when nothing is open. "." never: isOpenDoc cleans, so with nothing
+// open it would pass for "" and resolve against the working directory.
+// isOpenDoc takes docMu, so never call this while holding that.
+func (a *fileAccess) readsBeside(docPath string) bool {
+	if docPath != "" && filepath.Clean(docPath) == "." {
+		return false
+	}
+	return a.isOpenDoc(docPath)
+}

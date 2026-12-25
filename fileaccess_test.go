@@ -69,13 +69,16 @@ func TestFileAccessDocumentService(t *testing.T) {
 	if s.access.chosen(path) || s.access.isOpenDoc(path) {
 		t.Fatal("path known before it was opened")
 	}
+	s.access.grant(path)
 	if _, err := s.OpenPath(path); err != nil {
 		t.Fatal(err)
 	}
 	if !s.access.isOpenDoc(path) {
 		t.Error("the open document is not isOpenDoc")
 	}
-	if !s.access.chosen(path) {
+	// A new service has no grants, only the recents.
+	again := NewDocumentService(filepath.Join(dir, "recents.json"))
+	if !again.access.chosen(path) {
 		t.Error("a recent document is not chosen")
 	}
 }

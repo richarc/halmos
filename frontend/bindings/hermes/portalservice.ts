@@ -43,7 +43,7 @@ export function CancelPairing(): $CancellablePromise<void> {
 /**
  * ChooseExportPath asks where Export → Export Word… or Export LaTeX… should
  * write, before anything is sent: a cancelled save sends nothing. "" means
- * cancelled.
+ * cancelled. The answer is a path the author chose (see fileaccess.go).
  */
 export function ChooseExportPath(format: string, docPath: string): $CancellablePromise<string> {
     return $Call.ByID(635519647, format, docPath);
@@ -51,7 +51,8 @@ export function ChooseExportPath(format: string, docPath: string): $CancellableP
 
 /**
  * Export converts the document and writes the result to path, atomically,
- * like a save. It returns nil on success.
+ * like a save. path must be one the author chose, or nothing is sent. It
+ * returns nil on success.
  */
 export function Export(path: string, req: $models.ConvertRequest): $CancellablePromise<$models.PortalError | null> {
     return $Call.ByID(3887310397, path, req);
@@ -94,6 +95,8 @@ export function PublishedRecord(docPath: string, articleID: string): $Cancellabl
 /**
  * ReadExportImage reads an image the document references, resolved the way
  * the preview resolves it. Error is not_found, too_large or unreadable.
+ * docPath must be the open document, or it is not_found: src resolves
+ * against it, so any other would let the caller pick the folder.
  */
 export function ReadExportImage(docPath: string, src: string): $CancellablePromise<$models.ExportImage> {
     return $Call.ByID(2935085198, docPath, src);
@@ -112,7 +115,8 @@ export function ReadRemoteImage(rawURL: string): $CancellablePromise<$models.Exp
 /**
  * RevealExport shows an exported file in Finder (the toast's Show in
  * Finder). Wails' Browser.OpenFile opens a file or folder, but cannot select
- * one inside its folder.
+ * one inside its folder. Only a file Export wrote in this run is shown;
+ * anything else is errNotChosen.
  */
 export function RevealExport(path: string): $CancellablePromise<void> {
     return $Call.ByID(4230401456, path);
