@@ -10,6 +10,8 @@
     provider: AIProvider
     /** A code for what is wrong with the stored key, if anything is. */
     problem?: string
+    /** What the key is for, which decides what the dialog says is sent. */
+    sends: 'builder' | 'equation'
     /** The provider whose key was saved. */
     onsaved: (provider: AIProvider) => void
     oncancel: () => void
@@ -17,7 +19,7 @@
 
   // Mounted only while open, so all but the callbacks are read once: the
   // parent's title follows whether a key is stored, which changes as this closes.
-  const { title, provider, problem = '', onsaved, oncancel }: Props = $props()
+  const { title, provider, problem = '', sends, onsaved, oncancel }: Props = $props()
   const heading = untrack(() => title)
 
   let chosen = $state(untrack(() => provider))
@@ -128,7 +130,12 @@
     </button>
   </div>
   <p class="dialog-hint">
-    The key is kept in the Keychain on this Mac and sent only to {name}. When you use AI mode, your request and the data in the builder are sent to {name}.
+    The key is kept in the Keychain on this Mac and sent only to {name}.
+    {#if sends === 'equation'}
+      When you ask for an equation, your description is sent to {name}, and the preceding paragraph if you choose it.
+    {:else}
+      When you use AI mode, your request and the data in the builder are sent to {name}.
+    {/if}
   </p>
   {#snippet footer()}
     <button type="button" disabled={saved} onclick={cancel}>Cancel</button>

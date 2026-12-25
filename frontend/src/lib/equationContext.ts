@@ -125,6 +125,16 @@ function isProse(inline: Token): boolean {
 }
 
 /**
+ * The line, from 1, an equation inserted at `at` comes after. At the start of
+ * a line, indentation aside, it goes before that line (planEquationInsert), so
+ * what is read for it must stop at the line above: 0 when there is none.
+ */
+export function insertionLine(text: string, at: number): number {
+  const above = text.slice(0, at).split('\n')
+  return above.at(-1)!.trim() === '' ? above.length - 1 : above.length
+}
+
+/**
  * The paragraph the cursor is in or the nearest one above it in the same
  * section, as its Markdown source. Quotes, lists and footnotes are passed
  * over: only top-level paragraphs count.

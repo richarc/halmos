@@ -46,6 +46,7 @@ func init() {
 	application.RegisterEvent[application.Void]("menu:insert-crossref")
 	application.RegisterEvent[application.Void]("menu:insert-chart")
 	application.RegisterEvent[application.Void]("menu:insert-table")
+	application.RegisterEvent[application.Void]("menu:insert-equation")
 	application.RegisterEvent[string]("menu:insert-code")
 	application.RegisterEvent[string]("menu:citation-style")
 	application.RegisterEvent[string]("menu:format")

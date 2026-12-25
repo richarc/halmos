@@ -343,7 +343,7 @@ func TestInsertMenuHasCrossReference(t *testing.T) {
 	testApp()
 	menu := application.NewMenu()
 	var emitted []string
-	addInsertMenu(menu, func(name string, _ ...any) { emitted = append(emitted, name) }, newCommandSet())
+	addInsertMenu(menu, func(name string, _ ...any) { emitted = append(emitted, name) }, false, newCommandSet())
 	item := menu.ItemAt(0)
 	if item == nil || !item.IsSubmenu() || item.Label() != "Insert" {
 		t.Fatal("no Insert menu")
@@ -365,6 +365,42 @@ func TestInsertMenuHasCrossReference(t *testing.T) {
 	}
 }
 
+// Equation… follows Table… and is a command, in a build that has AI mode; any
+// other build has neither.
+func TestInsertMenuHasEquationOnlyWithAIMode(t *testing.T) {
+	testApp()
+	const id = "Insert › Equation…"
+	for _, available := range []bool{true, false} {
+		menu := application.NewMenu()
+		var emitted []string
+		cmds := newCommandSet()
+		addInsertMenu(menu, func(name string, _ ...any) { emitted = append(emitted, name) }, available, cmds)
+		insert := menu.ItemAt(0).GetSubmenu()
+		after := ""
+		for i := 1; insert.ItemAt(i) != nil; i++ {
+			if insert.ItemAt(i).Label() == "Equation…" {
+				after = insert.ItemAt(i - 1).Label()
+				if acc := insert.ItemAt(i).GetAccelerator(); acc != "" {
+					t.Errorf("Equation… has accelerator %q", acc)
+				}
+			}
+		}
+		if (after == "Table…") != available || (after != "") != available {
+			t.Errorf("available %v: Equation… comes after %q", available, after)
+		}
+		for _, c := range commandsOf(cmds) {
+			if c.ID == id && !c.NeedsDocument {
+				t.Error("Equation… does not need a document")
+			}
+		}
+		r := &commandRegistry{}
+		r.replace(cmds)
+		if ran := r.run(id); ran != available || reflect.DeepEqual(emitted, []string{"menu:insert-equation"}) != available {
+			t.Errorf("available %v: the command ran %v, emitted %v", available, ran, emitted)
+		}
+	}
+}
+
 // commandsOf lists a command set the way the palette would see it.
 func commandsOf(cmds *commandSet) []Command {
 	r := &commandRegistry{}
@@ -376,7 +412,7 @@ func commandsOf(cmds *commandSet) []Command {
 func TestInsertTableHasShiftCmdT(t *testing.T) {
 	testApp()
 	menu := application.NewMenu()
-	addInsertMenu(menu, func(string, ...any) {}, newCommandSet())
+	addInsertMenu(menu, func(string, ...any) {}, false, newCommandSet())
 	insert := menu.ItemAt(0).GetSubmenu()
 	for i := 0; insert.ItemAt(i) != nil; i++ {
 		if it := insert.ItemAt(i); it.Label() == "Table…" {
@@ -394,7 +430,7 @@ func TestInsertMenuItemsAreCommands(t *testing.T) {
 	menu := application.NewMenu()
 	var emitted []string
 	cmds := newCommandSet()
-	addInsertMenu(menu, func(name string, _ ...any) { emitted = append(emitted, name) }, cmds)
+	addInsertMenu(menu, func(name string, _ ...any) { emitted = append(emitted, name) }, false, cmds)
 	byID := map[string]Command{}
 	for _, c := range commandsOf(cmds) {
 		byID[c.ID] = c

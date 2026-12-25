@@ -29,11 +29,11 @@ const settle = async () => {
   flushSync()
 }
 
-async function show(extra: { provider?: AIProvider; problem?: string } = {}) {
+async function show(extra: { provider?: AIProvider; problem?: string; sends?: 'builder' | 'equation' } = {}) {
   const target = document.createElement('div')
   document.body.appendChild(target)
   const props = {
-    title: 'Enable AI mode', provider: 'anthropic' as AIProvider,
+    title: 'Enable AI mode', provider: 'anthropic' as AIProvider, sends: 'builder' as const,
     onsaved: vi.fn(), oncancel: vi.fn(), ...extra,
   }
   const cmp = mount(AIKeyDialog, { target, props })
@@ -103,6 +103,15 @@ describe('AIKeyDialog', () => {
     expect(d.target.textContent).toContain(hint('Google'))
     expect(d.button('Get a key from Google')).toBeTruthy()
     expect(d.target.textContent).not.toContain('Anthropic did')
+  })
+
+  it('says what is sent for an equation', async () => {
+    const d = await show({ sends: 'equation' })
+    const hint = (name: string) =>
+      `The key is kept in the Keychain on this Mac and sent only to ${name}. When you ask for an equation, your description is sent to ${name}, and the preceding paragraph if you choose it.`
+    expect(d.q('.dialog-hint').textContent!.trim()).toBe(hint('Anthropic'))
+    d.choose('openai')
+    expect(d.q('.dialog-hint').textContent!.trim()).toBe(hint('OpenAI'))
   })
 
   it('clears the field and the message when the provider changes', async () => {
@@ -194,7 +203,7 @@ describe('AIKeyDialog', () => {
   // The parent's title follows whether a key is stored, which changes as the
   // dialog closes.
   it('keeps the title it opened with', async () => {
-    const props = $state({ title: 'Enable AI mode', provider: 'anthropic' as AIProvider, onsaved: vi.fn(), oncancel: vi.fn() })
+    const props = $state({ title: 'Enable AI mode', provider: 'anthropic' as AIProvider, sends: 'builder' as const, onsaved: vi.fn(), oncancel: vi.fn() })
     const target = document.createElement('div')
     document.body.appendChild(target)
     const cmp = mount(AIKeyDialog, { target, props })

@@ -36,6 +36,7 @@ declare module "@wailsio/runtime" {
             "menu:insert-citation": void;
             "menu:insert-code": string;
             "menu:insert-crossref": void;
+            "menu:insert-equation": void;
             "menu:insert-table": void;
             "menu:new": void;
             "menu:open": void;

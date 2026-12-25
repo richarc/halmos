@@ -621,6 +621,40 @@
     view.focus()
   }
 
+  /**
+   * The text as the editor holds it, which positions count in: its line breaks
+   * are always \n, whatever the file has.
+   */
+  export function currentText(): string {
+    return view.state.doc.toString()
+  }
+
+  /**
+   * Where a block from the menu goes: the end of the selection, as in
+   * insertBlockAtCursor. Null in code, frontmatter or maths.
+   */
+  export function blockPosition(): number | null {
+    const at = view.state.selection.main.to
+    // As in enclosingChartBlock: a fence late in a long paper is not in the
+    // tree until parsing is forced.
+    forceParsing(view, at, 5000)
+    return referenceAllowed(view.state, at) ? at : null
+  }
+
+  /**
+   * Makes planEquationInsert's change, with the cursor after the block. The
+   * user event keeps it from joining the typing before it in one undo step.
+   */
+  export function insertEquation(change: { from: number; to: number; insert: string }): void {
+    view.dispatch({
+      changes: change,
+      selection: { anchor: change.from + change.insert.length },
+      userEvent: 'input.complete',
+      scrollIntoView: true,
+    })
+    view.focus()
+  }
+
   // True from Insert → Cross-reference… until its list closes: the source then
   // lists every kind at the cursor rather than waiting for `@fig:`.
   let crossrefAllKinds = false

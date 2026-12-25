@@ -129,6 +129,11 @@ export const MenuInsertCode = "menu:insert-code";
 export const MenuInsertCrossref = "menu:insert-crossref";
 
 /**
+ * Name of the custom event "menu:insert-equation".
+ */
+export const MenuInsertEquation = "menu:insert-equation";
+
+/**
  * Name of the custom event "menu:insert-table".
  */
 export const MenuInsertTable = "menu:insert-table";

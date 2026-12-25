@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount, untrack, flushSync } from 'svelte'
+  import { onMount, tick, untrack, flushSync } from 'svelte'
   import { Browser } from '@wailsio/runtime'
-  import { AIKeyService, DocumentService, DemoService, PortalService, CommandService, StyleService, SettingsService, UpdateService } from '../bindings/hermes'
+  import { AIKeyService, DocumentService, DemoService, EquationService, PortalService, CommandService, StyleService, SettingsService, UpdateService } from '../bindings/hermes'
   import type {
     Settings, Draft, UpdateResult, WelcomeInfo, AccountInfo, PortalError, ConvertRequest, ResolvedStyle, TutorialResult,
     ArticleState, PublishedRecord, PublishResult, PublishTarget, AIState,
@@ -86,6 +86,9 @@
   import { foldAllCodeBlocks } from './lib/foldCommands'
   import ChartBuilder from './ChartBuilder.svelte'
   import TableBuilder from './TableBuilder.svelte'
+  import EquationBuilder, { type EquationResult } from './EquationBuilder.svelte'
+  import { insertionLine, precedingParagraph, sectionAt } from './lib/equationContext'
+  import { planEquationInsert } from './lib/equationInsert'
   import AIKeyDialog from './AIKeyDialog.svelte'
   import AIDefaultDialog from './AIDefaultDialog.svelte'
   import AIModeDialog from './AIModeDialog.svelte'
@@ -696,6 +699,8 @@
   // a build without AI mode, there is nothing to see.
   type AIDialog =
     | { kind: 'key'; from: 'builder' | 'menu'; provider: AIProvider; problem: string }
+    // `opens` is the window to open once there is a key; null over an open one.
+    | { kind: 'key'; from: 'equation'; provider: AIProvider; problem: string; opens: EquationWanted | null }
     | { kind: 'default' }
     | { kind: 'mode'; problem: string }
   let aiState = $state.raw<AIState>({ available: false, builders: [], provider: '', hasKey: false, problem: '' })
@@ -706,7 +711,10 @@
 
   function setAIState(next: AIState) {
     aiState = next
-    if (next.hasKey) return
+    if (next.hasKey) {
+      equationProvider = next.provider as AIProvider
+      return
+    }
     aiOn = false
     if (aiDialog?.kind === 'mode') aiDialog = null
   }
@@ -776,7 +784,12 @@
     // Go has said the key is saved, so without an answer it counts as stored.
     if (!read) setAIState({ ...aiState, provider, hasKey: true, problem: '' })
     if (aiState.problem) {
-      aiDialog = { kind: 'key', from: saved.from, provider, problem: aiState.problem }
+      aiDialog = { ...saved, provider, problem: aiState.problem }
+      return
+    }
+    if (saved.from === 'equation') {
+      aiDialog = null
+      if (saved.opens) showEquationWindow(saved.opens)
       return
     }
     const ask = aiState.hasKey && aiMode === 'unasked' && aiBuilders.length > 0
@@ -849,7 +862,10 @@
 
   let chartOpen = $state(false)
   let tableOpen = $state(false)
-  let equationOpen = $state(false)
+  // The Insert Equation window: the text it was opened on and where in it the
+  // equation goes, both checked again before anything is written.
+  let equation = $state.raw<{ text: string; from: number; to: number; context: string; section: string } | null>(null)
+  const equationOpen = $derived(equation !== null)
   // The one list of the builders, for every guard that keeps the document still
   // while one is up.
   const builderOpen = $derived(chartOpen || tableOpen || equationOpen)
@@ -942,15 +958,20 @@
     editor.runCommand(foldAllCodeBlocks)
   }
 
+  // The equation window holds nothing to lose until it has shown an equation.
+  let equationShown = $state(false)
+  const builderHasWork = $derived(chartOpen || tableOpen || equationShown)
+
   // Go is told, so a close or quit asks first while a builder holds work
   // that is not yet in the document.
   $effect(() => {
-    void DocumentService.SetBuilderOpen(chartOpen || tableOpen)
+    void DocumentService.SetBuilderOpen(builderHasWork)
   })
 
   // A close or quit that arrived while a builder was open, waiting on the
   // "Discard the chart?" dialog.
   let builderClose: 'close' | 'quit' | null = $state(null)
+  const builderWord = $derived(chartOpen ? 'chart' : equationOpen ? 'equation' : 'table')
 
   function discardBuilderAndContinue() {
     const intent = builderClose
@@ -959,6 +980,7 @@
     closeAIDialog()
     closeChartBuilder()
     closeTableBuilder()
+    closeEquation()
     pendingAction = intent
     if (!dirty) finishPending()
   }
@@ -1045,6 +1067,90 @@
       editor.insertBlockAtCursor(text + separator)
     }
     closeTableBuilder()
+  }
+
+  // Insert → Equation…, with the user's own provider key.
+  let equationProblem = $state('')
+  // The last provider there was a key for: the window still names it while
+  // the key is missing.
+  let equationProvider = $state<AIProvider>('anthropic')
+  const recordName = $derived(path ? path.split('/').pop()!.replace(/\.[^.]*$/, '') + '.ai.json' : '')
+
+  // Counts the documents opened, so that a window asked for in one does not
+  // open in the next. A rename or Save As is the same document.
+  let documentsOpened = 0
+  /** `typed` is a $$ for the equation to replace. */
+  type EquationWanted = { typed: { from: number; to: number } | null; doc: number }
+
+  /** Where the equation would go, or null, and a toast if the cursor is why. */
+  function equationPlace({ typed, doc }: EquationWanted): { from: number; to: number } | null {
+    if (doc !== documentsOpened || showWelcome || dialogOpen) return null
+    if (typed) return editor.textInRange(typed.from, typed.to) === '$$' ? typed : null
+    const at = editor.blockPosition()
+    if (at === null) {
+      toast('Put the cursor in the text to insert an equation.')
+      return null
+    }
+    return { from: at, to: at }
+  }
+
+  async function openEquation(typed: { from: number; to: number } | null) {
+    if (showWelcome || dialogOpen) return
+    const wanted: EquationWanted = { typed, doc: documentsOpened }
+    // Read afresh, as a key can have been refused since. If that fails, the
+    // state is what it was.
+    await refreshAIState()
+    if (!aiState.available || !equationPlace(wanted)) return
+    if (aiState.hasKey && !aiState.problem) showEquationWindow(wanted)
+    else askEquationKey(wanted)
+  }
+
+  function askEquationKey(opens: EquationWanted | null) {
+    aiDialog = { kind: 'key', from: 'equation', provider: equationProvider, problem: aiState.problem, opens }
+  }
+
+  function showEquationWindow(wanted: EquationWanted) {
+    const place = equationPlace(wanted)
+    if (!place) return
+    const text = editor.currentText()
+    const line = insertionLine(text, place.from)
+    equation = { text, ...place, context: precedingParagraph(text, line), section: sectionAt(text, line) }
+  }
+
+  // The key is missing or was refused, and the window waits under the dialog.
+  async function equationKeyRefused() {
+    const asking = equation
+    await refreshAIState()
+    // Closed, or something else asks: the next request comes back here.
+    if (!asking || equation !== asking || aiDialog || otherDialogOpen) return
+    askEquationKey(null)
+  }
+
+  function insertEquation(result: EquationResult) {
+    if (!equation) return
+    const { text, from, to, section } = equation
+    if (editor.currentText() !== text) {
+      equationProblem = 'The document changed while this window was open. Copy the LaTeX and insert it by hand.'
+      return
+    }
+    editor.insertEquation(planEquationInsert(text, from, to, result.latex))
+    const { description, corrections, context, by } = result
+    const inserted = { ...by, description, corrections, context, latexGiven: result.given, latexInserted: result.latex, section }
+    EquationService.Inserted(inserted).catch((err) => console.warn('EquationService.Inserted:', err))
+    leaveEquation()
+  }
+
+  function closeEquation() {
+    equation = null
+    equationShown = false
+    equationProblem = ''
+  }
+
+  // The window can have opened from the key dialog, which has gone, so the
+  // browser may have nowhere to put the focus back.
+  function leaveEquation() {
+    closeEquation()
+    void tick().then(() => editor.focus())
   }
 
   function applyFormat(name: string) {
@@ -1790,6 +1896,8 @@
 
   function onEditorChange(text: string) {
     content = text
+    // Back to the text the window was opened on: Insert works again.
+    if (text === equation?.text) equationProblem = ''
     welcomeDismissed = true
     updatePreview(text)
     recountUnknownSoon(text)
@@ -1806,6 +1914,7 @@
     // Before anything changes: the keeper must not read the swap from a
     // dirty old document to a clean new one as a save of the old one.
     drafts.reset()
+    documentsOpened++
     draftWriteWarned = false
     // A swap makes any pending offer moot; the draft file stays on disk and
     // is offered again when that document is next opened.
@@ -1846,6 +1955,10 @@
     const draft = recovery
     recovery = null
     if (!draft) return
+    // Before the next draft is written, which replaces the entries kept with it.
+    if (draft.key === '') {
+      void DocumentService.RestorePendingRecord().catch((err) => console.warn('RestorePendingRecord:', err))
+    }
     // savedContent is left as the file's text (or '' for untitled), so the
     // restored document is dirty: nothing on disk holds this text yet. The
     // draft file itself stays until the next clean transition — it is still
@@ -1961,8 +2074,8 @@
   // always reports. Automatic: at launch, which only speaks up when there is
   // something to say — an offline launch must not nag.
   async function checkForUpdates(manual: boolean) {
-    if (manual && (builderOpen)) {
-      toast('Finish or cancel the chart or table before checking for updates.')
+    if (manual && builderOpen) {
+      toast(`Finish or cancel the ${equationOpen ? 'equation' : 'chart or table'} before checking for updates.`)
       return
     }
     try {
@@ -2100,6 +2213,7 @@
   // hostile.
   function doNew() {
     drafts.reset()
+    documentsOpened++
     draftWriteWarned = false
     // A swap makes any pending offer moot; the draft file stays on disk and
     // is offered again when that document is next opened.
@@ -2321,6 +2435,7 @@
   // first — so there is nothing here to save.
   function closeDocument() {
     drafts.reset()
+    documentsOpened++
     draftWriteWarned = false
     recovery = null
     disk.reset()
@@ -2330,6 +2445,7 @@
     closeAIDialog()
     closeChartBuilder()
     closeTableBuilder()
+    closeEquation()
     newOpen = false
     styleFinderOpen = false
     tutorialOpen = false
@@ -2462,9 +2578,10 @@
           // else is treated as a quit, the older and safer reading.
           const intent = ev.data === 'close' ? 'close' : 'quit'
           // Go asks with a builder open even for a clean document (mustAsk), so
-          // an uncommitted chart or table is never dropped without a word. Its
-          // dialog comes first; the unsaved-changes one, if needed, after.
-          if (chartOpen || tableOpen) {
+          // an uncommitted chart, table or equation is never dropped without a
+          // word. Its dialog comes first; the unsaved-changes one, if needed,
+          // after.
+          if (builderHasWork) {
             builderClose = intent
             return
           }
@@ -2496,6 +2613,8 @@
         'portal:pairing': (ev) => onPairing(ev.data),
         'menu:insert-chart': () => openChartBuilder(),
         'menu:insert-table': () => openTableBuilder(),
+        'menu:insert-equation': () => void openEquation(null),
+        'record:failed': (ev) => toast(`The equation was inserted, but Halmos could not write ${ev.data}.`),
         // '' is the Plain text item, and a legitimate payload — a bare fence.
         'menu:insert-code': (ev) => insertCodeBlock(ev.data),
         'menu:format': (ev) => applyFormat(ev.data),
@@ -2731,6 +2850,19 @@
     <TableBuilder initial={tableInitial} oncommit={commitTable} oncancel={closeTableBuilder} ai={aiFor('table')} />
   {/if}
 
+  {#if equation}
+    <EquationBuilder
+      provider={equationProvider}
+      context={equation.context}
+      {recordName}
+      problem={equationProblem}
+      oninsert={insertEquation}
+      onshown={(shown) => (equationShown = shown)}
+      onrefused={() => void equationKeyRefused()}
+      oncancel={leaveEquation}
+    />
+  {/if}
+
   <!-- After the builders, which they open over. The two that can follow a key
        check wait while another modal dialog asks something, such as "Discard
        the chart?", rather than open over it. -->
@@ -2740,6 +2872,7 @@
         title={aiState.hasKey ? 'AI mode' : 'Enable AI mode'}
         provider={aiDialog.provider}
         problem={aiDialog.problem}
+        sends={aiDialog.from === 'equation' || (aiDialog.from === 'menu' && aiBuilders.length === 0) ? 'equation' : 'builder'}
         onsaved={(provider) => void aiKeySaved(provider)}
         oncancel={cancelAIKey}
       />
@@ -2798,13 +2931,13 @@
 
   <Dialog
     open={builderClose !== null}
-    label={chartOpen ? 'Discard chart' : 'Discard table'}
-    title={chartOpen ? 'Discard the chart?' : 'Discard the table?'}
+    label={`Discard ${builderWord}`}
+    title={`Discard the ${builderWord}?`}
     role="alertdialog"
     onclose={() => (builderClose = null)}
   >
     <p>
-      The {chartOpen ? 'chart' : 'table'} you are building is not in the document yet.
+      The {builderWord} you are building is not in the document yet.
       Discard it and {builderClose === 'quit' ? 'quit' : 'close'}?
     </p>
     {#snippet footer()}

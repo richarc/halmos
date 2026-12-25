@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { opensEquation, precedingParagraph, sectionAt, stripHidden } from './equationContext'
+import { insertionLine, opensEquation, precedingParagraph, sectionAt, stripHidden } from './equationContext'
 
 /** The 1-based number of the line holding only |, which stands for the cursor. */
 function at(doc: string): [string, number] {
@@ -38,6 +38,18 @@ describe('stripHidden', () => {
     expect(stripHidden('a<!\u{200b}-- secret -->b')).toBe('ab')
     expect(stripHidden('a<!<!---->-- secret -->b')).toBe('ab')
   })
+})
+
+describe('insertionLine', () => {
+  const doc = 'One.\n\n  Two.\n\n'
+  it.each([
+    ['at the start of the text', 0, 0],
+    ['within a line', 2, 1],
+    ['at the end of a line', 4, 1],
+    ['at the start of a line', 6, 2],
+    ['after the indentation of a line', 8, 2],
+    ['within an indented line', 9, 3],
+  ])('%s', (_where, at, line) => expect(insertionLine(doc, at)).toBe(line))
 })
 
 describe('precedingParagraph', () => {
