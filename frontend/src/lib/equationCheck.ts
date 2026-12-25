@@ -13,37 +13,46 @@ export type LatexCheck = { ok: true; latex: string; html: string } | { ok: false
 
 // With trust off KaTeX draws some of these as red text instead of throwing,
 // and a definition could change other equations.
-const REFUSED = /^\\(href|url|includegraphics|html.*|def|gdef|edef|xdef|let|futurelet|global|long|newcommand|renewcommand|providecommand)$/
+const REFUSED = /^\\(verb(@.*)?|href|url|includegraphics|html.*|def|gdef|edef|xdef|let|futurelet|global|long|newcommand|renewcommand|providecommand)$/
 
 // Commands as KaTeX's lexer reads them: \\def is a line break and the word
-// "def", and \verb's text is literal. Comments are deliberately not skipped:
-// KaTeX does not take every % for one, so a command is refused wherever it is.
-const COMMANDS = /\\verb\*([^]).*?\1|\\verb([^*a-zA-Z]).*?\2|(\\[a-zA-Z@]+)|\\[^]/g
+// "def". Comments are deliberately not skipped: KaTeX does not take every % for
+// one, so a command is refused wherever it is. \verb is refused too, as reading
+// its literal text here could hide the commands after it.
+const COMMANDS = /(\\[a-zA-Z@]+)|\\[^]/g
+
+const COMMENT_LINE = /^\s*%/
+
+/** Trimmed, but keeping the space of a final control space, "\ ". */
+function trim(text: string): string {
+  const trimmed = text.trim()
+  const backslashes = /\\*$/.exec(trimmed)![0].length
+  return backslashes % 2 === 1 && text.trimEnd() !== text ? `${trimmed} ` : trimmed
+}
 
 /** The LaTeX without the delimiters a model may add, and without blank lines. */
 function tidy(raw: string): string {
-  let text = raw.replace(/\r\n?/g, '\n').trim()
+  let text = trim(raw.replace(/\r\n?/g, '\n'))
   const wrapped =
     text.length >= 4 &&
     ((text.startsWith('$$') && text.endsWith('$$')) || (text.startsWith('\\[') && text.endsWith('\\]')))
   if (wrapped) text = text.slice(2, -2)
   // A blank line would end the $$ block early.
-  return text
-    .split('\n')
-    .filter((line) => line.trim() !== '')
-    .join('\n')
-    .trim()
+  const lines = text.split('\n').filter((line) => line.trim() !== '')
+  // Joining drops the last line's break, which trim needs to see after a "\".
+  return trim(lines.join('\n') + (/\s$/.test(text) ? '\n' : ''))
 }
 
 function check(raw: string, limit: number, displayMode: boolean): LatexCheck {
   const refuse = (error: string): LatexCheck => ({ ok: false, error })
   const latex = tidy(raw)
-  if (latex === '') return refuse('The LaTeX is empty.')
+  if (latex.split('\n').every((line) => line === '' || COMMENT_LINE.test(line))) return refuse('The LaTeX is empty.')
   if (latex.length > limit) return refuse(`The LaTeX is longer than ${limit} characters.`)
   // Even in a comment, $$ would close the block in the document.
   if (latex.includes('$$')) return refuse('The LaTeX must be one expression, with no $$ inside it.')
-  if (/^\s*(```|~~~)/m.test(latex)) return refuse('The LaTeX must not be in a code fence.')
-  for (const [, , , command] of latex.matchAll(COMMANDS)) {
+  // ~~~ is also LaTeX spacing: only on the first line does it look like a fence.
+  if (latex.includes('```') || latex.startsWith('~~~')) return refuse('The LaTeX must not be in a code fence.')
+  for (const [, command] of latex.matchAll(COMMANDS)) {
     if (command && REFUSED.test(command)) return refuse(`${command} is not allowed.`)
   }
   try {

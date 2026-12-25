@@ -96,10 +96,42 @@ describe('checkLatex', () => {
     expect(refused(raw)).toContain('is not allowed')
   })
 
+  it.each([
+    'x % \\verb\n\\gdef\\alpha{y} \\alpha\n+z',
+    'x % \\verb\n\\href{https://example.com}{z}\n+z',
+    'x % \\verb\n\\htmlStyle{color:red}{z}\n+z',
+    'x % \\verb*\n\\includegraphics{a}\n+z',
+    tex`\verb|\def| + x`,
+    tex`\verb*|a| + x`,
+    tex`\verb@x@`,
+  ])('refuses %j, since \\verb could hide a command', (raw) => {
+    expect(refused(raw)).toContain('is not allowed')
+  })
+
+  it('takes a comment alone as empty', () => {
+    expect(refused('% prose only')).toContain('empty')
+    expect(refused('$$\n% one\n\n  % two\n$$')).toContain('empty')
+    accepted('% note\nx')
+    accepted(tex`\%`)
+  })
+
+  it('keeps the space of a final control space', () => {
+    expect(accepted('x \\ ')).toBe('x \\ ')
+    expect(accepted('$$\nx \\\n\n$$')).toBe('x \\ ')
+    expect(accepted(tex`$$ x \\ $$`)).toBe(tex`x \\`)
+    refused('x \\')
+  })
+
+  it('takes ~~~ for a fence only on the first line', () => {
+    accepted('a\n~~~ + b')
+    refused('~~~\nx\n~~~')
+    refused('$$\n~~~latex\nx\n$$')
+    refused('x ```')
+  })
+
   it('does not take other text for a refused command', () => {
     accepted(tex`a \\def`)
     accepted(tex`a \\href`)
-    accepted(tex`\verb|\def| + x`)
     accepted(tex`\leftarrow \longrightarrow`)
     expect(refused(tex`\hrefx{a}`)).toContain('Undefined control sequence')
     expect(refused(tex`\defx`)).toContain('Undefined control sequence')
@@ -111,7 +143,7 @@ describe('checkLatex', () => {
     'x % $$',
     '$$x$$\nwhere x is a length',
     '```latex\nx\n```',
-    'x\n~~~',
+    '~~~\nx',
   ])('refuses %j, which is more than one expression', (raw) => {
     refused(raw)
   })
@@ -148,7 +180,7 @@ describe('checkSymbol', () => {
     }
   })
 
-  it.each([tex`\href{x}{y}`, tex`\def\a{x}`, tex`\frac{`, 'x $$ y', '', 'x'.repeat(201)])(
+  it.each([tex`\href{x}{y}`, tex`\def\a{x}`, tex`\frac{`, 'x % \\verb\n\\href{a}{b}\n+z', 'x $$ y', '', 'x'.repeat(201)])(
     'is null for %j',
     (raw) => {
       expect(checkSymbol(raw)).toBeNull()
