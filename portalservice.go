@@ -38,6 +38,12 @@ type PortalService struct {
 	// articles is what this Mac remembers of the articles it published
 	// (articlestore.go). One store per file: two would race.
 	articles *articleStore
+	// access says which paths the author chose (fileaccess.go), shared with
+	// DocumentService.
+	access *fileAccess
+	// exported is the set of paths Export wrote in this run, the only ones
+	// RevealExport shows. A sync.Map: the two run on different goroutines.
+	exported sync.Map
 
 	// mu guards the pairing in progress. gen counts StartPairing and
 	// CancelPairing calls, so a start that was cancelled or overtaken while
@@ -50,8 +56,8 @@ type PortalService struct {
 // NewPortalService talks to the production portal, or in a development
 // build to HALMOS_PORTAL_URL. An override that is not a bare https origin
 // leaves the service refusing every call rather than guessing. dataDir
-// holds the record of published articles.
-func NewPortalService(dataDir string) *PortalService {
+// holds the record of published articles; access is DocumentService's.
+func NewPortalService(dataDir string, access *fileAccess) *PortalService {
 	origin, err := portalOrigin()
 	var auth *portalAuth
 	if err != nil {
@@ -59,13 +65,13 @@ func NewPortalService(dataDir string) *PortalService {
 	} else {
 		auth = newPortalAuth(newPortalClient(origin, appVersion()), newKeychainStore(portalKeychainService))
 	}
-	return newPortalServiceWith(auth, newArticleStore(dataDir),
+	return newPortalServiceWith(auth, newArticleStore(dataDir), access,
 		func(name string, data any) { application.Get().Event.Emit(name, data) },
 		func(u string) error { return application.Get().Browser.OpenURL(u) })
 }
 
-func newPortalServiceWith(auth *portalAuth, articles *articleStore, emit func(string, any), openURL func(string) error) *PortalService {
-	return &PortalService{auth: auth, articles: articles, emit: emit, openURL: openURL, today: localLongDate, run: runCommand, subscriptions: subscriptions}
+func newPortalServiceWith(auth *portalAuth, articles *articleStore, access *fileAccess, emit func(string, any), openURL func(string) error) *PortalService {
+	return &PortalService{auth: auth, articles: articles, access: access, emit: emit, openURL: openURL, today: localLongDate, run: runCommand, subscriptions: subscriptions}
 }
 
 // errMisconfigured is a new value each time, so a caller that sets a field
@@ -280,7 +286,7 @@ func pandocExportTarget(format, docPath string) (dir, name string) {
 
 // ChooseExportPath asks where Export → Export Word… or Export LaTeX… should
 // write, before anything is sent: a cancelled save sends nothing. "" means
-// cancelled.
+// cancelled. The answer is a path the author chose (see fileaccess.go).
 func (s *PortalService) ChooseExportPath(format, docPath string) (string, error) {
 	dir, name := pandocExportTarget(format, docPath)
 	title, filter, pattern := "Export Word", "Word documents", "*.docx"
@@ -294,7 +300,11 @@ func (s *PortalService) ChooseExportPath(format, docPath string) (string, error)
 	if dir != "" {
 		dialog = dialog.SetDirectory(dir)
 	}
-	return dialog.PromptForSingleSelection()
+	path, err := dialog.PromptForSingleSelection()
+	if err == nil {
+		s.access.grant(path)
+	}
+	return path, err
 }
 
 // maxExportImageBytes is the portal's per-image limit (decoded).
@@ -310,7 +320,14 @@ type ExportImage struct {
 
 // ReadExportImage reads an image the document references, resolved the way
 // the preview resolves it. Error is not_found, too_large or unreadable.
+// docPath must be the open document, or it is not_found: src resolves
+// against it, so any other would let the caller pick the folder.
 func (s *PortalService) ReadExportImage(docPath, src string) ExportImage {
+	// isOpenDoc cleans, so with nothing open "." would pass for "", and then
+	// resolve against the working directory.
+	if (docPath != "" && filepath.Clean(docPath) == ".") || !s.access.isOpenDoc(docPath) {
+		return ExportImage{Error: "not_found"}
+	}
 	path, _, ok := localImageFile(src, docPath)
 	if !ok {
 		return ExportImage{Error: "not_found"}
@@ -367,7 +384,8 @@ type convertFurniture struct {
 }
 
 // Export converts the document and writes the result to path, atomically,
-// like a save. It returns nil on success.
+// like a save. path must be one the author chose, or nothing is sent. It
+// returns nil on success.
 func (s *PortalService) Export(path string, req ConvertRequest) *PortalError {
 	perr := s.export(path, req)
 	// Without subscriptions a 402 offers no plans: the frontend opens the
@@ -382,6 +400,12 @@ func (s *PortalService) export(path string, req ConvertRequest) *PortalError {
 	if s.auth == nil {
 		return errMisconfigured()
 	}
+	if !s.access.chosen(path) {
+		return errMisconfigured()
+	}
+	// Write the path that was checked: left uncleaned, a ".." after a
+	// symlinked folder would lead somewhere else.
+	path = filepath.Clean(path)
 	if req.Format == "latex" {
 		req.Images = nil // the portal refuses images with LaTeX
 	}
@@ -412,6 +436,7 @@ func (s *PortalService) export(path string, req ConvertRequest) *PortalError {
 	if err := fileio.WriteFileAtomic(path, content, 0o644); err != nil {
 		return &PortalError{Code: "write_failed"}
 	}
+	s.exported.Store(path, true)
 	return nil
 }
 
@@ -420,8 +445,13 @@ func revealCommand(path string) []string { return []string{"open", "-R", path} }
 
 // RevealExport shows an exported file in Finder (the toast's Show in
 // Finder). Wails' Browser.OpenFile opens a file or folder, but cannot select
-// one inside its folder.
+// one inside its folder. Only a file Export wrote in this run is shown;
+// anything else is errNotChosen.
 func (s *PortalService) RevealExport(path string) error {
+	path = filepath.Clean(path)
+	if _, ok := s.exported.Load(path); !ok {
+		return errNotChosen
+	}
 	c := revealCommand(path)
 	return s.run(c[0], c[1:]...)
 }

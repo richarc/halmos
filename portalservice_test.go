@@ -18,11 +18,16 @@ import (
 	"time"
 )
 
+// newTestAccess is an access with openDoc open, no recents and no grants.
+func newTestAccess(openDoc string) *fileAccess {
+	return newFileAccess(func() string { return openDoc }, func() []string { return nil }, false)
+}
+
 func newTestPortalService(t *testing.T, f *fakePortal, store credentialStore) (*PortalService, *[]string) {
 	t.Helper()
 	a, _ := newTestAuth(f, store)
 	opened := &[]string{}
-	s := newPortalServiceWith(a, newArticleStore(t.TempDir()), func(string, any) {}, func(u string) error {
+	s := newPortalServiceWith(a, newArticleStore(t.TempDir()), newTestAccess(""), func(string, any) {}, func(u string) error {
 		*opened = append(*opened, u)
 		return nil
 	})
@@ -149,7 +154,9 @@ func TestServiceExportWithoutSubscriptionsDropsPricingURL(t *testing.T) {
 		})
 		s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
 		s.subscriptions = on
-		perr := s.Export(filepath.Join(t.TempDir(), "paper.docx"), ConvertRequest{Format: "docx", Markdown: "# Hi"})
+		out := filepath.Join(t.TempDir(), "paper.docx")
+		s.access.grant(out)
+		perr := s.Export(out, ConvertRequest{Format: "docx", Markdown: "# Hi"})
 		if perr == nil || perr.Code != "no_seat" {
 			t.Fatalf("subscriptions %v: got %+v, want no_seat", on, perr)
 		}
@@ -174,6 +181,7 @@ func TestServiceExportWritesFile(t *testing.T) {
 	})
 	s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
 	out := filepath.Join(t.TempDir(), "paper.docx")
+	s.access.grant(out)
 	if perr := s.Export(out, ConvertRequest{Format: "docx", Markdown: "# Hi", Images: map[string]string{"images/1.png": "iVBO"}}); perr != nil {
 		t.Fatal(perr)
 	}
@@ -196,6 +204,7 @@ func TestServiceExportSendsNoImagesForLatex(t *testing.T) {
 	})
 	s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
 	out := filepath.Join(t.TempDir(), "paper.tex")
+	s.access.grant(out)
 	if perr := s.Export(out, ConvertRequest{Format: "latex", Markdown: "x", Images: map[string]string{"a.png": "x"}}); perr != nil {
 		t.Fatal(perr)
 	}
@@ -212,6 +221,7 @@ func TestServiceExportErrorPassesThrough(t *testing.T) {
 	s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
 	s.subscriptions = true // without them the pricing URL is dropped (TestServiceExportWithoutSubscriptionsDropsPricingURL)
 	out := filepath.Join(t.TempDir(), "paper.docx")
+	s.access.grant(out)
 	perr := s.Export(out, ConvertRequest{Format: "docx", Markdown: "x"})
 	if perr == nil || perr.Code != "no_seat" || perr.PricingURL != "https://p/pricing" {
 		t.Fatalf("got %+v", perr)
@@ -228,7 +238,7 @@ func TestReadExportImage(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "a.png"), png, 0o644)
 	os.WriteFile(filepath.Join(dir, "d.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), 0o644)
 	os.WriteFile(filepath.Join(dir, "big.png"), make([]byte, 9<<20), 0o644)
-	s := newPortalServiceWith(nil, newArticleStore(t.TempDir()), nil, nil)
+	s := newPortalServiceWith(nil, newArticleStore(t.TempDir()), newTestAccess(doc), nil, nil)
 
 	if got := s.ReadExportImage(doc, "a.png"); got.Mime != "image/png" || got.Base64 != base64.StdEncoding.EncodeToString(png) || got.Error != "" {
 		t.Errorf("png: %+v", got)
@@ -271,7 +281,7 @@ func TestStartPairingEmitsApproval(t *testing.T) {
 	a, _ := newTestAuth(f, &memoryStore{})
 	events := make(chan PairingEvent, 1)
 	opened := []string{}
-	s := newPortalServiceWith(a, newArticleStore(t.TempDir()), func(name string, data any) {
+	s := newPortalServiceWith(a, newArticleStore(t.TempDir()), newTestAccess(""), func(name string, data any) {
 		if name == "portal:pairing" {
 			events <- data.(PairingEvent)
 		}
@@ -332,7 +342,7 @@ func TestCancelDuringStartLeavesNoPoller(t *testing.T) {
 	defer srv.Close()
 	a := newPortalAuth(testClient(srv), &memoryStore{})
 	a.sleep = func(ctx context.Context, d time.Duration) error { return sleepCtx(ctx, 10*time.Millisecond) }
-	s := newPortalServiceWith(a, newArticleStore(t.TempDir()), func(string, any) {}, func(string) error { return nil })
+	s := newPortalServiceWith(a, newArticleStore(t.TempDir()), newTestAccess(""), func(string, any) {}, func(string) error { return nil })
 
 	done := make(chan PairingInfo)
 	go func() { done <- s.StartPairing() }()
@@ -364,7 +374,7 @@ func TestSecondStartCancelsTheFirst(t *testing.T) {
 	defer srv.Close()
 	a := newPortalAuth(testClient(srv), &memoryStore{})
 	a.sleep = func(ctx context.Context, d time.Duration) error { return sleepCtx(ctx, 20*time.Millisecond) }
-	s := newPortalServiceWith(a, newArticleStore(t.TempDir()), func(string, any) {}, func(string) error { return nil })
+	s := newPortalServiceWith(a, newArticleStore(t.TempDir()), newTestAccess(""), func(string, any) {}, func(string) error { return nil })
 	var wg sync.WaitGroup
 	for i := 0; i < 2; i++ {
 		wg.Add(1)
@@ -388,7 +398,7 @@ func TestReadExportImageReadsOnlyImages(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("SECRET"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got := (&PortalService{}).ReadExportImage(doc, "notes.txt")
+	got := (&PortalService{access: newTestAccess(doc)}).ReadExportImage(doc, "notes.txt")
 	if got.Error != "not_found" || got.Base64 != "" {
 		t.Errorf("ReadExportImage(notes.txt) = %+v, want not_found and no bytes", got)
 	}
@@ -402,6 +412,7 @@ func TestServiceExportSendsPageFurniture(t *testing.T) {
 	s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
 	s.today = func() string { return "29 October 2026" }
 	out := filepath.Join(t.TempDir(), "paper.docx")
+	s.access.grant(out)
 	req := ConvertRequest{Format: "docx", Markdown: "x", PageFurniture: &PageFurniture{
 		Header: "{title}", Footer: "Page {page}\nof {pages}", Title: "Tides", SkipFirstPageHeader: true,
 	}}
@@ -430,6 +441,7 @@ func TestServiceExportLeavesOutEmptyFurniture(t *testing.T) {
 		})
 		s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
 		out := filepath.Join(t.TempDir(), "paper.docx")
+		s.access.grant(out)
 		if perr := s.Export(out, ConvertRequest{Format: "docx", Markdown: "x", PageFurniture: pf}); perr != nil {
 			t.Fatal(perr)
 		}
@@ -446,7 +458,8 @@ func TestLocalLongDateIsToday(t *testing.T) {
 }
 
 func TestRevealExportRunsOpenAndReportsItsError(t *testing.T) {
-	s := newPortalServiceWith(nil, newArticleStore(t.TempDir()), func(string, any) {}, func(string) error { return nil })
+	s := newPortalServiceWith(nil, newArticleStore(t.TempDir()), newTestAccess(""), func(string, any) {}, func(string) error { return nil })
+	s.exported.Store("/tmp/a.docx", true)
 	var gotName string
 	var gotArgs []string
 	boom := errors.New("boom")
@@ -460,6 +473,86 @@ func TestRevealExportRunsOpenAndReportsItsError(t *testing.T) {
 	}
 	if err != boom {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestExportRefusesUnchosenPath(t *testing.T) {
+	f := newFakePortal(t, map[string][]fakeResp{
+		"/token":            {{200, tokenBody("a1", "r2"), nil}},
+		"/services/convert": {{200, convertReply("PK"), nil}},
+	})
+	s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
+	out := filepath.Join(t.TempDir(), "paper.docx")
+	perr := s.Export(out, ConvertRequest{Format: "docx", Markdown: "x"})
+	if perr == nil || perr.Code != "misconfigured" {
+		t.Errorf("got %+v, want misconfigured", perr)
+	}
+	if n := f.count("/token") + f.count("/services/convert"); n != 0 {
+		t.Errorf("%d requests sent", n)
+	}
+	if _, err := os.Stat(out); !os.IsNotExist(err) {
+		t.Error("a file was written")
+	}
+}
+
+func TestRevealExportOnlyWrittenPaths(t *testing.T) {
+	f := newFakePortal(t, map[string][]fakeResp{
+		"/token":            {{200, tokenBody("a1", "r2"), nil}},
+		"/services/convert": {{200, convertReply("PK"), nil}},
+	})
+	s, _ := newTestPortalService(t, f, signedIn(t, f, "r1"))
+	var ran []string
+	s.run = func(name string, args ...string) error {
+		ran = append(ran, name+" "+strings.Join(args, " "))
+		return nil
+	}
+	out := filepath.Join(t.TempDir(), "paper.docx")
+	s.access.grant(out)
+	for _, path := range []string{"-a", "/Applications/Calculator.app", out} {
+		if err := s.RevealExport(path); !errors.Is(err, errNotChosen) {
+			t.Errorf("RevealExport(%q) = %v, want errNotChosen", path, err)
+		}
+	}
+	if len(ran) != 0 {
+		t.Fatalf("ran %q before any export", ran)
+	}
+	if perr := s.Export(out, ConvertRequest{Format: "docx", Markdown: "x"}); perr != nil {
+		t.Fatal(perr)
+	}
+	if err := s.RevealExport(out); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"open -R " + out}; !reflect.DeepEqual(ran, want) {
+		t.Errorf("ran %q, want %q", ran, want)
+	}
+}
+
+func TestReadExportImageOtherDoc(t *testing.T) {
+	dir := t.TempDir()
+	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+	image := filepath.Join(dir, "a.png")
+	if err := os.WriteFile(image, png, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A relative docPath of "." would resolve against the working directory.
+	t.Chdir(dir)
+	doc := filepath.Join(dir, "paper.md")
+	for _, c := range []struct{ open, docPath, src string }{
+		{doc, filepath.Join(dir, "other.md"), "a.png"},
+		{doc, "", image},
+		{"", doc, "a.png"},
+		{"", ".", "a.png"},
+		{"", "./", "a.png"},
+	} {
+		s := &PortalService{access: newTestAccess(c.open)}
+		if got := s.ReadExportImage(c.docPath, c.src); got.Error != "not_found" || got.Base64 != "" {
+			t.Errorf("open %q, docPath %q: got %+v, want not_found and no bytes", c.open, c.docPath, got)
+		}
+	}
+	// The untitled document may still name an image by its full path.
+	s := &PortalService{access: newTestAccess("")}
+	if got := s.ReadExportImage("", image); got.Error != "" {
+		t.Errorf("untitled, absolute path: %+v", got)
 	}
 }
 

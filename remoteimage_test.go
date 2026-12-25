@@ -64,7 +64,7 @@ func remoteImageServer(t *testing.T) *httptest.Server {
 func TestReadRemoteImage(t *testing.T) {
 	allowLoopback(t)
 	srv := remoteImageServer(t)
-	s := newPortalServiceWith(nil, newArticleStore(t.TempDir()), nil, nil)
+	s := newPortalServiceWith(nil, newArticleStore(t.TempDir()), nil, nil, nil)
 
 	got := s.ReadRemoteImage(srv.URL + "/a.png")
 	if got.Error != "" || got.Mime != "image/png" || got.Base64 != base64.StdEncoding.EncodeToString(testPNG) {
@@ -98,7 +98,7 @@ func TestReadRemoteImage(t *testing.T) {
 func TestReadRemoteImageRefusesOtherURLs(t *testing.T) {
 	allowLoopback(t)
 	srv := remoteImageServer(t)
-	s := newPortalServiceWith(nil, newArticleStore(t.TempDir()), nil, nil)
+	s := newPortalServiceWith(nil, newArticleStore(t.TempDir()), nil, nil, nil)
 	withUser := strings.Replace(srv.URL, "http://", "http://me:pw@", 1) + "/a.png"
 	for _, u := range []string{"file:///etc/hosts", "ftp://example.com/a.png", "data:image/png;base64,AA", withUser, "http:///a.png", "::"} {
 		if got := s.ReadRemoteImage(u); got.Error == "" || got.Base64 != "" {
@@ -110,7 +110,7 @@ func TestReadRemoteImageRefusesOtherURLs(t *testing.T) {
 // The guard is applied at dial time, to the address actually dialled.
 func TestReadRemoteImageRefusesLoopbackWhenGuarded(t *testing.T) {
 	srv := remoteImageServer(t)
-	s := newPortalServiceWith(nil, newArticleStore(t.TempDir()), nil, nil)
+	s := newPortalServiceWith(nil, newArticleStore(t.TempDir()), nil, nil, nil)
 	if got := s.ReadRemoteImage(srv.URL + "/a.png"); got.Error != "unreadable" || got.Base64 != "" {
 		t.Errorf("loopback: %+v", got)
 	}
