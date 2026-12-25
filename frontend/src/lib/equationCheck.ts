@@ -1,0 +1,67 @@
+/**
+ * The checks on LaTeX a model returned, before it is drawn or inserted. It is
+ * untrusted: the html made here is the only HTML the equation window draws,
+ * and the latex goes between $$ lines in the document.
+ */
+import katex from 'katex'
+
+export const MAX_LATEX = 6000
+export const MAX_EXPAND = 1000
+const MAX_SYMBOL = 200
+
+export type LatexCheck = { ok: true; latex: string; html: string } | { ok: false; error: string }
+
+// With trust off KaTeX draws some of these as red text instead of throwing,
+// and a definition could change other equations.
+const REFUSED = /^\\(href|url|includegraphics|html.*|def|gdef|edef|xdef|let|futurelet|global|long|newcommand|renewcommand|providecommand)$/
+
+// Commands as KaTeX's lexer reads them: \\def is a line break and the word
+// "def", and \verb's text is literal. Comments are deliberately not skipped:
+// KaTeX does not take every % for one, so a command is refused wherever it is.
+const COMMANDS = /\\verb\*([^]).*?\1|\\verb([^*a-zA-Z]).*?\2|(\\[a-zA-Z@]+)|\\[^]/g
+
+/** The LaTeX without the delimiters a model may add, and without blank lines. */
+function tidy(raw: string): string {
+  let text = raw.replace(/\r\n?/g, '\n').trim()
+  const wrapped =
+    text.length >= 4 &&
+    ((text.startsWith('$$') && text.endsWith('$$')) || (text.startsWith('\\[') && text.endsWith('\\]')))
+  if (wrapped) text = text.slice(2, -2)
+  // A blank line would end the $$ block early.
+  return text
+    .split('\n')
+    .filter((line) => line.trim() !== '')
+    .join('\n')
+    .trim()
+}
+
+function check(raw: string, limit: number, displayMode: boolean): LatexCheck {
+  const refuse = (error: string): LatexCheck => ({ ok: false, error })
+  const latex = tidy(raw)
+  if (latex === '') return refuse('The LaTeX is empty.')
+  if (latex.length > limit) return refuse(`The LaTeX is longer than ${limit} characters.`)
+  // Even in a comment, $$ would close the block in the document.
+  if (latex.includes('$$')) return refuse('The LaTeX must be one expression, with no $$ inside it.')
+  if (/^\s*(```|~~~)/m.test(latex)) return refuse('The LaTeX must not be in a code fence.')
+  for (const [, , , command] of latex.matchAll(COMMANDS)) {
+    if (command && REFUSED.test(command)) return refuse(`${command} is not allowed.`)
+  }
+  try {
+    // throwOnError, unlike the preview, so that nothing half-drawn passes.
+    const html = katex.renderToString(latex, { displayMode, throwOnError: true, trust: false, maxExpand: MAX_EXPAND })
+    return { ok: true, latex, html }
+  } catch (error) {
+    // Not only KaTeX's ParseError: deep nesting overflows the stack.
+    return refuse(error instanceof Error ? error.message : String(error))
+  }
+}
+
+export function checkLatex(raw: string): LatexCheck {
+  return check(raw, MAX_LATEX, true)
+}
+
+/** A symbol of the explanation as inline HTML, or null to show it as plain text. */
+export function checkSymbol(raw: string): string | null {
+  const result = check(raw, MAX_SYMBOL, false)
+  return result.ok ? result.html : null
+}
