@@ -106,7 +106,9 @@ and nothing is written into the document without the user accepting it. Was "Kno
 in "Later" below.
 
 - [ ] **Topics at publish time.** The author picks the topics an article
-      is listed under, from the site's list. Added 2026-12-04.
+      is listed under, from the site's list, and can add keywords of
+      their own, which show on the article and count in the site's
+      search. Added 2026-12-04; keywords added 2026-12-25.
 - [ ] **My articles.** Account… lists the account's published articles,
       each with its address and whether the local document has changed,
       and links to the author's profile. Added 2026-12-04.
@@ -465,12 +467,9 @@ Ideas noted along the way, not yet committed to a release:
     online (out of scope, see v1.0.0), and MyST-style `{note}` blocks
     (Halmos's GitHub-style alerts travel better).
 - From the pre-1.0 review (2026-10-23), deferred with reasons:
-  - Go accepts any path the page sends to its file-reading and writing
-    methods. Only matters if script ever runs in the page, which the
-    v0.15.0 security fixes guard against; do it before the AI features
-    put model output in the page.
-  - Split `App.svelte` (1,945 lines; the guard against acting while a
-    dialog is open is copied 18 times) before v1.2.0 adds more dialogs.
+  - Split `App.svelte` (1,945 lines at the review, 3,018 on 2026-12-25,
+    after the publish dialogs; the guard against acting while a dialog is
+    open was copied 18 times at the review).
   - Split `DocumentService` (37 methods over 9 concerns). A refactor, no
     defect.
   - A diagnostics log, so a user can send one with a support request.
