@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/base64"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,9 +85,11 @@ func TestHTMLExportDefaultName(t *testing.T) {
 	}
 }
 
-func TestWriteHTMLExportWritesFile(t *testing.T) {
+func TestWriteHTMLExportChosen(t *testing.T) {
+	s := newTestService(t)
 	path := filepath.Join(t.TempDir(), "paper.html")
-	if err := (&DocumentService{}).WriteHTMLExport(path, "<!doctype html>"); err != nil {
+	s.access.grant(path)
+	if err := s.WriteHTMLExport(path, "<!doctype html>"); err != nil {
 		t.Fatal(err)
 	}
 	b, err := os.ReadFile(path)
@@ -105,4 +108,12 @@ func TestHTMLExportDialogOpensBesideDocument(t *testing.T) {
 	if dir != "" || name != "Untitled.html" {
 		t.Fatalf("unsaved: got %q, %q", dir, name)
 	}
+}
+
+func TestWriteHTMLExportUnchosen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.html")
+	if err := newTestService(t).WriteHTMLExport(path, "<!doctype html>"); !errors.Is(err, errNotChosen) {
+		t.Errorf("WriteHTMLExport = %v, want errNotChosen", err)
+	}
+	absent(t, path)
 }

@@ -156,6 +156,7 @@ func TestSaveUntrackedPathDoesNotCheck(t *testing.T) {
 	if err := os.WriteFile(path, []byte("existing"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	s.access.grant(path)
 	res, err := s.Save(path, "new", false)
 	if err != nil {
 		t.Fatalf("Save: %v", err)

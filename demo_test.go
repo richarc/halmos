@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"os"
 	"os/exec"
@@ -359,4 +360,13 @@ func TestShippedDemoScriptsParse(t *testing.T) {
 			t.Errorf("%s: %v", script, err)
 		}
 	}
+}
+
+func TestStartRecordingNeedsDemo(t *testing.T) {
+	t.Setenv(demoEnv, "")
+	path := filepath.Join(t.TempDir(), "x.mov")
+	if err := NewDemoService(nil).StartRecording(path); !errors.Is(err, errDemoOff) {
+		t.Errorf("StartRecording = %v, want errDemoOff", err)
+	}
+	absent(t, path)
 }

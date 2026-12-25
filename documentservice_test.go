@@ -26,6 +26,7 @@ func TestSaveAndOpenPathRoundTrip(t *testing.T) {
 	s := newTestService(t)
 	path := filepath.Join(t.TempDir(), "paper.md")
 
+	s.access.grant(path)
 	if _, err := s.Save(path, "# Title\n$x^2$\n", false); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -52,6 +53,7 @@ func TestRecentsOrderDedupeAndCap(t *testing.T) {
 	var paths []string
 	for i := range 12 {
 		p := filepath.Join(dir, string(rune('a'+i))+".md")
+		s.access.grant(p)
 		if _, err := s.Save(p, "x", false); err != nil {
 			t.Fatalf("Save: %v", err)
 		}
@@ -106,6 +108,7 @@ func TestDirtyFlag(t *testing.T) {
 		t.Error("should be dirty after SetDirty(true)")
 	}
 	path := filepath.Join(t.TempDir(), "p.md")
+	s.access.grant(path)
 	if _, err := s.Save(path, "x", false); err != nil {
 		t.Fatal(err)
 	}
@@ -118,6 +121,7 @@ func TestClearRecents(t *testing.T) {
 	s := newTestService(t)
 	dir := t.TempDir()
 	for _, name := range []string{"a.md", "b.md"} {
+		s.access.grant(filepath.Join(dir, name))
 		if _, err := s.Save(filepath.Join(dir, name), "x", false); err != nil {
 			t.Fatalf("Save: %v", err)
 		}
@@ -140,6 +144,7 @@ func TestRecentsChangedCallback(t *testing.T) {
 	dir := t.TempDir()
 
 	path := filepath.Join(dir, "a.md")
+	s.access.grant(path)
 	if _, err := s.Save(path, "x", false); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -330,6 +335,7 @@ func TestAddRecentSurvivesConcurrentSaves(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 20 {
 		wg.Go(func() {
+			s.access.grant(filepath.Join(dir, fmt.Sprintf("f%02d.md", i)))
 			if _, err := s.Save(filepath.Join(dir, fmt.Sprintf("f%02d.md", i)), "x", false); err != nil {
 				t.Errorf("Save: %v", err)
 			}
@@ -387,6 +393,7 @@ func TestCreateDocumentWritesBothFiles(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "paper.md")
 
+	s.access.grant(path)
 	doc, err := s.CreateDocument(path, "---\nbibliography: paper.bib\n---\n", "paper.bib", "% refs\n")
 	if err != nil {
 		t.Fatalf("CreateDocument: %v", err)
@@ -420,6 +427,7 @@ func TestCreateDocumentKeepsExistingBibliography(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	s.access.grant(filepath.Join(dir, "paper.md"))
 	if _, err := s.CreateDocument(filepath.Join(dir, "paper.md"), "x", "paper.bib", "% seed\n"); err != nil {
 		t.Fatalf("CreateDocument: %v", err)
 	}
@@ -441,6 +449,7 @@ func TestCreateDocumentPointsAtExistingLibraryElsewhere(t *testing.T) {
 	}
 	dir := t.TempDir()
 
+	s.access.grant(filepath.Join(dir, "paper.md"))
 	if _, err := s.CreateDocument(filepath.Join(dir, "paper.md"), "x", library, ""); err != nil {
 		t.Fatalf("CreateDocument: %v", err)
 	}
@@ -458,6 +467,7 @@ func TestCreateDocumentWithoutBibliography(t *testing.T) {
 	s := newTestService(t)
 	dir := t.TempDir()
 
+	s.access.grant(filepath.Join(dir, "notes.md"))
 	if _, err := s.CreateDocument(filepath.Join(dir, "notes.md"), "# Notes\n", "", ""); err != nil {
 		t.Fatalf("CreateDocument: %v", err)
 	}
@@ -538,5 +548,171 @@ func TestReadBibliographyAcceptsUpperCaseExtension(t *testing.T) {
 	got, err := s.ReadBibliography("Refs.BIB", filepath.Join(dir, "paper.md"))
 	if err != nil || got != "@book{b}" {
 		t.Fatalf("got %q, %v", got, err)
+	}
+}
+
+// absent fails the test when anything is at path.
+func absent(t *testing.T, path string) {
+	t.Helper()
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("%s: want nothing there, got %v", path, err)
+	}
+}
+
+func TestSaveRefusesUnchosenPath(t *testing.T) {
+	s := newTestService(t)
+	dir := filepath.Join(t.TempDir(), "Library", "LaunchAgents")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "x.plist")
+
+	if _, err := s.Save(path, "<plist/>", true); !errors.Is(err, errNotChosen) {
+		t.Errorf("Save = %v, want errNotChosen", err)
+	}
+	absent(t, path)
+	if len(s.RecentFiles()) != 0 || s.openDocPath() != "" {
+		t.Error("a refused Save recorded the path")
+	}
+}
+
+func TestSaveOpenDocument(t *testing.T) {
+	s := newTestService(t)
+	path := filepath.Join(t.TempDir(), "paper.md")
+	if err := os.WriteFile(path, []byte("one"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s.access.grant(path)
+	if _, err := s.OpenPath(path); err != nil {
+		t.Fatalf("OpenPath: %v", err)
+	}
+	if _, err := s.Save(path, "two", false); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if got := fileText(t, path); got != "two" {
+		t.Errorf("file holds %q, want %q", got, "two")
+	}
+}
+
+// The new path of a moved document is neither granted nor, with the moved
+// hook off, recent: only being the open document lets the Save through.
+func TestSaveAfterMove(t *testing.T) {
+	s, path, log := openWatched(t, "one")
+	s.docMu.Lock()
+	s.onDocMoved = nil
+	s.docMu.Unlock()
+	if err := os.Rename(path, filepath.Join(t.TempDir(), "moved.md")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return len(log.named("document:moved")) > 0 }, time.Second)
+	to := log.named("document:moved")[0].data.(DocMove).To
+	if s.access.chosen(to) {
+		t.Fatal("the new path was already chosen; the test proves nothing")
+	}
+	if _, err := s.Save(to, "two", false); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if got := fileText(t, to); got != "two" {
+		t.Errorf("file holds %q, want %q", got, "two")
+	}
+}
+
+func TestCreateDocumentBibName(t *testing.T) {
+	absolute := filepath.Join(t.TempDir(), "x.bib")
+	for _, bibName := range []string{"../x.bib", absolute, "sub/x.bib", "x.txt"} {
+		t.Run(bibName, func(t *testing.T) {
+			s := newTestService(t)
+			dir := filepath.Join(t.TempDir(), "doc")
+			if err := os.MkdirAll(filepath.Join(dir, "sub"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "paper.md")
+			s.access.grant(path)
+
+			if _, err := s.CreateDocument(path, "x", bibName, "% seed\n"); !errors.Is(err, errNotChosen) {
+				t.Errorf("CreateDocument = %v, want errNotChosen", err)
+			}
+			absent(t, path)
+			absent(t, resolveAgainstDoc(bibName, path))
+		})
+	}
+
+	s := newTestService(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "paper.md")
+	s.access.grant(path)
+	if _, err := s.CreateDocument(path, "x", "refs.bib", "% seed\n"); err != nil {
+		t.Fatalf("CreateDocument: %v", err)
+	}
+	if got := fileText(t, path); got != "x" {
+		t.Errorf("document holds %q", got)
+	}
+	if got := fileText(t, filepath.Join(dir, "refs.bib")); got != "% seed\n" {
+		t.Errorf("bibliography holds %q", got)
+	}
+}
+
+// A path with a folder is accepted only to point at a library that is already
+// there, with no seed. Anything that would write one is refused.
+func TestCreateDocumentBibElsewhereIsNeverWritten(t *testing.T) {
+	s := newTestService(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "paper.md")
+	s.access.grant(path)
+	missing := filepath.Join(t.TempDir(), "refs.bib")
+
+	if _, err := s.CreateDocument(path, "x", missing, ""); !errors.Is(err, errNotChosen) {
+		t.Errorf("missing library: %v, want errNotChosen", err)
+	}
+	absent(t, path)
+	absent(t, missing)
+
+	if err := os.WriteFile(missing, []byte("@book{k}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CreateDocument(path, "x", missing, "% seed\n"); !errors.Is(err, errNotChosen) {
+		t.Errorf("seed for a library elsewhere: %v, want errNotChosen", err)
+	}
+	absent(t, path)
+}
+
+func TestCreateDocumentUnchosen(t *testing.T) {
+	s := newTestService(t)
+	dir := t.TempDir()
+	path := filepath.Join(dir, "paper.md")
+
+	if _, err := s.CreateDocument(path, "x", "refs.bib", "% seed\n"); !errors.Is(err, errNotChosen) {
+		t.Errorf("CreateDocument = %v, want errNotChosen", err)
+	}
+	absent(t, path)
+	absent(t, filepath.Join(dir, "refs.bib"))
+}
+
+// A draft is filed under a hash of the document path, so no path can steer
+// the write out of the drafts folder.
+func TestWriteDraftStaysInDrafts(t *testing.T) {
+	root := t.TempDir()
+	data := filepath.Join(root, "a", "b")
+	s := NewDocumentService(filepath.Join(data, "recents.json"))
+	outside := filepath.Join(root, "outside.md")
+
+	for _, docPath := range []string{"../../x", outside} {
+		if err := s.WriteDraft(docPath, "mine"); err != nil {
+			t.Fatalf("WriteDraft(%q): %v", docPath, err)
+		}
+	}
+	var files []string
+	err := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			files = append(files, filepath.Dir(p))
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	drafts := filepath.Join(data, "drafts")
+	if !slices.Equal(files, []string{drafts, drafts}) {
+		t.Errorf("files written in %v, want two in %s", files, drafts)
 	}
 }

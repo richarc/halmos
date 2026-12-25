@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,9 +34,8 @@ func TestPastedImageNameSuffixesOnCollision(t *testing.T) {
 }
 
 func TestSavePastedImageWritesBesideDocument(t *testing.T) {
-	s := newTestService(t)
-	dir := t.TempDir()
-	doc := filepath.Join(dir, "paper.md")
+	s, doc := openTracked(t, "one")
+	dir := filepath.Dir(doc)
 	data := []byte{0x89, 'P', 'N', 'G', 1, 2, 3}
 
 	rel, err := s.SavePastedImage(doc, data, "png")
@@ -62,9 +62,9 @@ func TestSavePastedImageRefusesUntitled(t *testing.T) {
 }
 
 func TestSavePastedImageRejectsUnknownExtension(t *testing.T) {
-	s := newTestService(t)
-	dir := t.TempDir()
-	if _, err := s.SavePastedImage(filepath.Join(dir, "paper.md"), []byte{1}, "svg"); err == nil {
+	s, doc := openTracked(t, "one")
+	dir := filepath.Dir(doc)
+	if _, err := s.SavePastedImage(doc, []byte{1}, "svg"); err == nil {
 		t.Fatal("expected error for svg")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "images")); err == nil {
@@ -73,9 +73,9 @@ func TestSavePastedImageRejectsUnknownExtension(t *testing.T) {
 }
 
 func TestSavePastedImageRejectsEmptyData(t *testing.T) {
-	s := newTestService(t)
-	dir := t.TempDir()
-	if _, err := s.SavePastedImage(filepath.Join(dir, "paper.md"), nil, "png"); err == nil {
+	s, doc := openTracked(t, "one")
+	dir := filepath.Dir(doc)
+	if _, err := s.SavePastedImage(doc, nil, "png"); err == nil {
 		t.Fatal("expected error for empty data")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "images")); err == nil {
@@ -161,4 +161,14 @@ func TestSavePastedImageFallsBackWithoutHardLinks(t *testing.T) {
 			t.Errorf("temp file left behind: %s", e.Name())
 		}
 	}
+}
+
+func TestSavePastedImageOtherDoc(t *testing.T) {
+	s, _ := openTracked(t, "one")
+	dir := t.TempDir()
+
+	if _, err := s.SavePastedImage(filepath.Join(dir, "other.md"), []byte{1}, "png"); !errors.Is(err, errNotChosen) {
+		t.Errorf("SavePastedImage = %v, want errNotChosen", err)
+	}
+	absent(t, filepath.Join(dir, "images"))
 }

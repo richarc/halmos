@@ -45,12 +45,21 @@ func (s *DocumentService) ChooseHTMLExportPath(docPath string) (string, error) {
 	if dir != "" {
 		dialog = dialog.SetDirectory(dir)
 	}
-	return dialog.PromptForSingleSelection()
+	path, err := dialog.PromptForSingleSelection()
+	if err != nil {
+		return "", err
+	}
+	s.access.grant(path)
+	return path, nil
 }
 
-// WriteHTMLExport writes the exported page atomically, like a save.
+// WriteHTMLExport writes the exported page atomically, like a save, to a path
+// the author chose.
 func (s *DocumentService) WriteHTMLExport(path, html string) error {
-	return fileio.WriteFileAtomic(path, []byte(html), 0o644)
+	if !s.access.chosen(path) {
+		return errNotChosen
+	}
+	return fileio.WriteFileAtomic(filepath.Clean(path), []byte(html), 0o644)
 }
 
 // ReadImageDataURI returns an image beside the document as a data: URI, so an

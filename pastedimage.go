@@ -29,8 +29,15 @@ func pastedImageName(now time.Time, ext string, exists func(string) bool) string
 // SavePastedImage writes clipboard image bytes into an images/ folder beside
 // the document and returns the path relative to the document, with forward
 // slashes, ready to put in a markdown image link. An unsaved document has no
-// folder to write beside, so it is refused.
+// folder to write beside, so it is refused, as is any document but the open
+// one.
 func (s *DocumentService) SavePastedImage(docPath string, data []byte, ext string) (string, error) {
+	if docPath != "" {
+		if !s.access.isOpenDoc(docPath) {
+			return "", errNotChosen
+		}
+		docPath = filepath.Clean(docPath)
+	}
 	return savePastedImage(time.Now(), docPath, data, ext)
 }
 

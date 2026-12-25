@@ -116,7 +116,8 @@ func (s *DocumentService) OpenPath(path string) (Document, error) {
 	return Document{Path: path, Content: string(data)}, nil
 }
 
-// Save writes content to path. When path is the tracked document and
+// Save writes content to path, which must be the open document or one the
+// author chose (see fileaccess.go). When path is the tracked document and
 // overwrite is false, it first reads the file, and if another program has
 // changed it since the editor last matched it, returns a conflict without
 // writing. A missing file is not a conflict: saving recreates it. Any other
@@ -124,7 +125,15 @@ func (s *DocumentService) OpenPath(path string) (Document, error) {
 func (s *DocumentService) Save(path, content string, overwrite bool) (SaveResult, error) {
 	s.docMu.Lock()
 	defer s.docMu.Unlock()
-	if !overwrite && path == s.doc.path {
+	// Not isOpenDoc: that takes docMu.
+	open := s.doc.path != "" && filepath.Clean(path) == filepath.Clean(s.doc.path)
+	if !open && !s.access.chosen(path) {
+		return SaveResult{}, fileError(errNotChosen, path)
+	}
+	// Write the path that was checked: left uncleaned, a ".." after a
+	// symlinked folder would lead somewhere else.
+	path = filepath.Clean(path)
+	if !overwrite && open {
 		disk, err := os.ReadFile(path)
 		switch {
 		case err == nil:
@@ -280,6 +289,7 @@ func (s *DocumentService) SaveAs(content string) (string, error) {
 	if err != nil || path == "" {
 		return "", err
 	}
+	s.access.grant(path)
 	// The save panel has already asked about replacing an existing file.
 	if _, err := s.Save(path, content, true); err != nil {
 		return "", err
@@ -295,10 +305,15 @@ func (s *DocumentService) SaveAs(content string) (string, error) {
 // The panel's own "Replace?" prompt is what guards an existing `.md`; nothing
 // here checks for one.
 func (s *DocumentService) ChooseNewDocumentPath() (string, error) {
-	return application.Get().Dialog.SaveFile().
+	path, err := application.Get().Dialog.SaveFile().
 		SetMessage("New Markdown Document").
 		SetFilename("untitled.md").
 		PromptForSingleSelection()
+	if err != nil {
+		return "", err
+	}
+	s.access.grant(path)
+	return path, nil
 }
 
 // ChooseBibliography is the open panel behind "an existing file" in the New
@@ -362,11 +377,22 @@ func (s *DocumentService) currentCitationStyle() string {
 // conditional; the document itself is always written, since the save panel
 // has already confirmed any replacement.
 //
+// path must be one the author chose. A bibliography is only ever written in
+// the document's own folder, under a plain `.bib` name; a bibName leading
+// elsewhere may only point, with no seed, at a file that is already there.
+//
 // Split from the dialog so it is testable without one, the same reason
 // feedbackURL and closeRequest are separate from what calls them.
 func (s *DocumentService) CreateDocument(path, content, bibName, bibContent string) (Document, error) {
+	if !s.access.chosen(path) {
+		return Document{}, fileError(errNotChosen, path)
+	}
+	path = filepath.Clean(path)
 	if bibName != "" {
 		bibPath := resolveAgainstDoc(bibName, path)
+		if !mayNameBibliography(bibName, bibPath, bibContent) {
+			return Document{}, fileError(errNotChosen, bibPath)
+		}
 		if _, err := os.Stat(bibPath); os.IsNotExist(err) {
 			if err := fileio.WriteFileAtomic(bibPath, []byte(bibContent), 0o644); err != nil {
 				return Document{}, fileError(fmt.Errorf("creating bibliography: %w", err), bibPath)
@@ -379,6 +405,20 @@ func (s *DocumentService) CreateDocument(path, content, bibName, bibContent stri
 		return Document{}, err
 	}
 	return Document{Path: path, Content: content}, nil
+}
+
+// mayNameBibliography reports whether CreateDocument accepts bibName, which
+// resolves to bibPath. A library the author keeps in another folder has no
+// seed and already exists, so nothing is written for it.
+func mayNameBibliography(bibName, bibPath, seed string) bool {
+	if !strings.EqualFold(filepath.Ext(bibName), ".bib") {
+		return false
+	}
+	if bibName == filepath.Base(bibName) {
+		return true
+	}
+	info, err := os.Stat(bibPath)
+	return seed == "" && err == nil && info.Mode().IsRegular()
 }
 
 // paperPoints returns a paper's width and height in PostScript points, which

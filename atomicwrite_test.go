@@ -15,6 +15,7 @@ func TestSaveOverwritesExistingFile(t *testing.T) {
 	s := newTestService(t)
 	path := filepath.Join(t.TempDir(), "paper.md")
 
+	s.access.grant(path)
 	if _, err := s.Save(path, "first draft", false); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -42,6 +43,7 @@ func TestSavePreservesExistingFilePermissions(t *testing.T) {
 	}
 
 	s := newTestService(t)
+	s.access.grant(path)
 	if _, err := s.Save(path, "updated", false); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -59,6 +61,7 @@ func TestSaveCreatesNewFileWithDefaultPermissions(t *testing.T) {
 	s := newTestService(t)
 	path := filepath.Join(t.TempDir(), "new.md")
 
+	s.access.grant(path)
 	if _, err := s.Save(path, "x", false); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -78,6 +81,7 @@ func TestSaveLeavesNoTempFilesBehind(t *testing.T) {
 	path := filepath.Join(dir, "paper.md")
 
 	for range 3 {
+		s.access.grant(path)
 		if _, err := s.Save(path, "x", false); err != nil {
 			t.Fatalf("Save: %v", err)
 		}
