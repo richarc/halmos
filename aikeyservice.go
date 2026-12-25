@@ -33,6 +33,8 @@ type AIKeyService struct {
 	// refused is the key a provider last would not accept, or zero. It is
 	// held in memory only, and guarded by mu.
 	refused aiKey
+	// writes counts the saves and removals, and is guarded by mu.
+	writes int
 }
 
 func NewAIKeyService(settings *settingsStore) *AIKeyService {
@@ -82,12 +84,22 @@ func (s *AIKeyService) State() AIState {
 	return state
 }
 
-// keyRefused records that k's provider would not accept it, so that State asks
-// for a new key while k is the one stored.
-func (s *AIKeyService) keyRefused(k aiKey) {
+// writeCount is for keyRefused, and is taken before the key is read.
+func (s *AIKeyService) writeCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.refused = k
+	return s.writes
+}
+
+// keyRefused records that k's provider would not accept it, so that State asks
+// for a new key while k is the one stored. A refusal from before the latest
+// save or removal is ignored: the same key may have been accepted since.
+func (s *AIKeyService) keyRefused(k aiKey, writes int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.writes == writes {
+		s.refused = k
+	}
 }
 
 // storedKey reads the key for the AI features. An item that does not name a
@@ -147,6 +159,7 @@ func (s *AIKeyService) CheckAndSaveKey(provider, key string) string {
 		return "keychain_save"
 	}
 	s.refused = aiKey{}
+	s.writes++
 	return ""
 }
 
@@ -195,6 +208,7 @@ func (s *AIKeyService) RemoveKey() string {
 	err := s.store.Delete()
 	if err == nil {
 		s.refused = aiKey{}
+		s.writes++
 	}
 	s.mu.Unlock()
 	if err != nil {

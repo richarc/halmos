@@ -260,6 +260,62 @@ func TestAIRecordMerge(t *testing.T) {
 	}
 }
 
+// A link counts as no record: at the source nothing is taken from it, and at
+// the target it is replaced and the file it leads to left alone.
+func TestAIRecordMergeLink(t *testing.T) {
+	text := `{"format": 1, "entries": [{"id": "a"}]}`
+	theirs := `{"format": 1, "entries": [{"id": "theirs"}]}`
+	for _, move := range []bool{false, true} {
+		for _, link := range []string{"source", "target"} {
+			dir := t.TempDir()
+			from, to, other := filepath.Join(dir, "old.md"), filepath.Join(dir, "new.md"), filepath.Join(dir, "other.json")
+			writeRecord(t, other, theirs)
+			linked, plain := aiRecordPath(from), aiRecordPath(to)
+			if link == "target" {
+				linked, plain = plain, linked
+			}
+			writeRecord(t, plain, text)
+			if err := os.Symlink(other, linked); err != nil {
+				t.Fatal(err)
+			}
+			if err := mergeAIRecord(from, to, move); err != nil {
+				t.Fatal(err)
+			}
+			if got := readRecord(t, aiRecordPath(to)); got != text {
+				t.Errorf("move %v, link at the %s: target holds %s", move, link, got)
+			}
+			if info, err := os.Lstat(aiRecordPath(to)); err != nil || !info.Mode().IsRegular() {
+				t.Errorf("move %v, link at the %s: the target is not a plain file", move, link)
+			}
+			if readRecord(t, other) != theirs {
+				t.Errorf("move %v, link at the %s: linked file changed", move, link)
+			}
+			if info, err := os.Lstat(linked); link == "source" && (err != nil || info.Mode()&os.ModeSymlink == 0) {
+				t.Errorf("move %v: the link at the source is gone", move)
+			}
+		}
+	}
+}
+
+func TestAIRecordFailedMergeKeepsBoth(t *testing.T) {
+	from := filepath.Join(t.TempDir(), "old.md")
+	locked := t.TempDir()
+	to := filepath.Join(locked, "new.md")
+	a, b := `{"format": 1, "entries": [{"id": "a"}]}`, `{"format": 1, "entries": [{"id": "b"}]}`
+	writeRecord(t, aiRecordPath(from), a)
+	writeRecord(t, aiRecordPath(to), b)
+	if err := os.Chmod(locked, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	if err := mergeAIRecord(from, to, true); err == nil {
+		t.Error("no error")
+	}
+	if readRecord(t, aiRecordPath(from)) != a || readRecord(t, aiRecordPath(to)) != b {
+		t.Error("a file changed")
+	}
+}
+
 func TestAIRecordMergeOntoItself(t *testing.T) {
 	text := `{"format": 1, "entries": [{"id": "a"}]}`
 	stat := func(t *testing.T, path string) os.FileInfo {
@@ -288,7 +344,8 @@ func TestAIRecordMergeOntoItself(t *testing.T) {
 		capital := filepath.Join(dir, "Paper.md")
 		info, err := os.Stat(aiRecordPath(capital))
 		if err != nil || !os.SameFile(before, info) {
-			continue // this disk tells capitals apart
+			t.Logf("move %v: capitals not tested, as this disk tells them apart", move)
+			continue
 		}
 		if err := mergeAIRecord(doc, capital, move); err != nil {
 			t.Fatal(err)

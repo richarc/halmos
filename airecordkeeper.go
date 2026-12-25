@@ -61,9 +61,16 @@ func samePlace(a, b string) bool {
 	return errA == nil && errB == nil && os.SameFile(ai, bi)
 }
 
-// remember keeps a merge into the record of the document at to for later.
+// remember keeps a merge into the record of the document at to for later. A
+// move already waiting for the same source stays a move.
 func (k *aiRecordKeeper) remember(to string, m recordMerge) {
-	others := slices.DeleteFunc(k.unmerged[to], func(o recordMerge) bool { return o.from == m.from })
+	others := slices.DeleteFunc(k.unmerged[to], func(o recordMerge) bool {
+		if o.from != m.from {
+			return false
+		}
+		m.move = m.move || o.move
+		return true
+	})
 	k.unmerged[to] = append(others, m)
 }
 

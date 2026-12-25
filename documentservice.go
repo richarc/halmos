@@ -231,9 +231,9 @@ func (s *DocumentService) IsDirty() bool {
 	return s.dirty.Load()
 }
 
-// SetBuilderOpen is told whether the chart or table builder is open. Its work
-// is not in the document until committed, so a close or quit with a builder
-// open asks first, as one with unsaved changes does.
+// SetBuilderOpen is told whether the chart or table builder is open, or the
+// equation window has shown an equation. That work is not in the document until
+// committed, so a close or quit asks first, as one with unsaved changes does.
 func (s *DocumentService) SetBuilderOpen(open bool) {
 	s.builderOpen.Store(open)
 }

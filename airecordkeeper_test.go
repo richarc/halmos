@@ -496,6 +496,20 @@ func TestRecordFailedMoveThenSaveAs(t *testing.T) {
 	wantNoFile(t, aiRecordPath(doc))
 }
 
+// Saving back over the renamed document leaves it the file still to be moved.
+func TestRecordFailedMoveThenSavedBack(t *testing.T) {
+	s, _, dir, doc, moved := movedFromDamaged(t)
+	s.recordInserted(recordEntry("b"))
+	third := filepath.Join(dir, "third.md")
+	saveForRecord(t, s, third)
+	s.recordInserted(recordEntry("c"))
+	saveForRecord(t, s, moved)
+	writeRecord(t, aiRecordPath(doc), mendedRecord)
+	saveForRecord(t, s, moved)
+	wantIDs(t, moved, "b c x a")
+	wantNoFile(t, aiRecordPath(doc))
+}
+
 // A document now at the old path keeps the record there.
 func TestRecordFailedMoveLeavesAnotherDocumentsRecord(t *testing.T) {
 	for name, take := range map[string]func(*testing.T, *DocumentService, string){

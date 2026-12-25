@@ -231,6 +231,8 @@ func TestEquationMessageParts(t *testing.T) {
 			map[string]any{"description": "d", "current_latex": "x", "correction": "three", "earlier_corrections": []any{"one", "two"}}},
 		{"retry", EquationRequest{Description: "d", Failed: "\\bad", FailedError: "no such command"},
 			map[string]any{"description": "d", "failed_latex": "\\bad", "katex_error": "no such command"}},
+		{"retry of a correction", EquationRequest{Description: "d", Context: "c", Latex: "x", Corrections: []string{"one", "two"}, Failed: "\\bad", FailedError: "e"},
+			map[string]any{"description": "d", "background": "c", "current_latex": "x", "correction": "two", "earlier_corrections": []any{"one"}, "failed_latex": "\\bad", "katex_error": "e"}},
 	} {
 		for _, provider := range aiProviderIDs {
 			_, body := sentEquation(t, provider, tc.req)
@@ -322,10 +324,12 @@ func TestEquationStops(t *testing.T) {
 		{"anthropic", "end_turn", anthropic("end_turn"), ""},
 		{"anthropic", "refusal", anthropic("refusal"), "declined"},
 		{"anthropic", "max_tokens", anthropic("max_tokens"), "incomplete"},
+		{"anthropic", "two text blocks", `{"stop_reason":"end_turn","content":[{"type":"text","text":"Thinking aloud."},{"type":"text","text":` + text + `}]}`, ""},
 		{"anthropic", "no text", `{"stop_reason":"end_turn","content":[]}`, "incomplete"},
 		{"openai", "completed", openai("completed", output), ""},
 		{"openai", "refusal", openai("completed", `{"type":"refusal","refusal":"no"}`), "declined"},
 		{"openai", "incomplete", openai("incomplete", output), "incomplete"},
+		{"openai", "an item that is not a message", `{"status":"completed","output":[{"type":"message","content":[` + output + `]},{"type":"other","content":[{"type":"output_text","text":"Something else."}]}]}`, ""},
 		{"openai", "no text", openai("completed", ""), "incomplete"},
 		{"google", "STOP", google("STOP"), ""},
 		{"google", "SAFETY", google("SAFETY"), "declined"},

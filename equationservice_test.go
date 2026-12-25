@@ -188,6 +188,66 @@ func TestRefusedKeyIsRemembered(t *testing.T) {
 	wantState("after the old key's refusal", "")
 }
 
+// A refusal says nothing of a key saved or removed since it was sent.
+func TestRefusalOfAnOlderSaveIsIgnored(t *testing.T) {
+	key := aiKey{"anthropic", "k"}
+	for name, change := range map[string]func(s *AIKeyService, store *memoryAIKeyStore) string{
+		"saved again": func(s *AIKeyService, _ *memoryAIKeyStore) string {
+			return s.CheckAndSaveKey(key.Provider, key.Key)
+		},
+		"removed and put back": func(s *AIKeyService, store *memoryAIKeyStore) string {
+			code := s.RemoveKey()
+			_ = store.Save(key)
+			return code
+		},
+	} {
+		store := &memoryAIKeyStore{item: &key}
+		s := newTestEquationService(t, store, answer(500))
+		s.keys.client.http.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+			if r.Method != http.MethodPost {
+				return respond(r, 200, "{}"), nil // the key check
+			}
+			if code := change(s.keys, store); code != "" {
+				t.Errorf("%s: code %q", name, code)
+			}
+			return respond(r, 401, ""), nil
+		})
+		wantNoAnswer(t, s.Ask(EquationRequest{Description: "d"}), "refused")
+		if got := s.keys.State(); !got.HasKey || got.Problem != "" {
+			t.Errorf("%s: got %+v", name, got)
+		}
+	}
+}
+
+// A slow Keychain write holds the key service's lock, and not Cancel.
+func TestCancelDoesNotWaitForTheKey(t *testing.T) {
+	s := newTestEquationService(t, &memoryAIKeyStore{item: &aiKey{"anthropic", "k"}}, answer(500))
+	asked := make(chan struct{})
+	s.keys.client.http.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		s.keys.mu.Lock()
+		close(asked)
+		return respond(r, 401, ""), nil
+	})
+	result := make(chan EquationAnswer, 1)
+	go func() { result <- s.Ask(EquationRequest{Description: "d"}) }()
+	receive(t, asked, "the request")
+	cancelled := make(chan struct{})
+	go func() {
+		// The question is over once its cancel is gone, and Ask then has only
+		// the refusal to note.
+		for running := true; running; time.Sleep(time.Millisecond) {
+			s.mu.Lock()
+			running = s.cancel != nil
+			s.mu.Unlock()
+		}
+		s.Cancel()
+		close(cancelled)
+	}()
+	receive(t, cancelled, "Cancel")
+	s.keys.mu.Unlock()
+	receive(t, result, "the answer")
+}
+
 func testInserted() EquationInserted {
 	return EquationInserted{
 		Provider: "anthropic", Model: "asked", AnsweredBy: "answered",

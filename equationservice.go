@@ -60,6 +60,9 @@ func (s *EquationService) Ask(req EquationRequest) EquationAnswer {
 	s.mu.Unlock()
 
 	var answer EquationAnswer
+	// Counted before the key is read: a save in between only costs the note
+	// that the key was refused.
+	writes := s.keys.writeCount()
 	k, ok, err := s.keys.storedKey()
 	switch {
 	case err != nil:
@@ -72,13 +75,17 @@ func (s *EquationService) Ask(req EquationRequest) EquationAnswer {
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.gen != gen {
+	cancelled := s.gen != gen
+	if !cancelled {
+		s.cancel = nil
+	}
+	s.mu.Unlock()
+	if cancelled {
 		return fail("cancelled")
 	}
-	s.cancel = nil
+	// Outside mu: it can wait for a write to the Keychain, and Cancel must not.
 	if answer.Code == "refused" {
-		s.keys.keyRefused(k)
+		s.keys.keyRefused(k, writes)
 	}
 	return answer
 }

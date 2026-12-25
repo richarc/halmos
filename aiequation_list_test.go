@@ -20,11 +20,13 @@ import (
 // The equation list, run by hand with a real key when the instructions or a
 // model change:
 //
-//	HALMOS_AI_PROVIDER=anthropic go test -tags equationlist -run TestEquationList -timeout 60m ./.
+//	HALMOS_AI_PROVIDER=anthropic go test -tags equationlist -run TestEquationList -timeout 120m ./.
 //
 // HALMOS_AI_KEY holds the key, and HALMOS_AI_ONLY, when set, the ids to ask
 // for, with commas between them. Each request costs money. The report is a
-// Halmos document, to compare by eye.
+// Halmos document, to compare by eye: bin/equations-<provider>.md, or
+// bin/equations-<provider>-some.md for a run of HALMOS_AI_ONLY, which leaves
+// the full run's report alone.
 func TestEquationList(t *testing.T) {
 	report, err := runEquationList(newAIClient(""), os.Getenv, "bin")
 	if err != nil {
@@ -76,7 +78,11 @@ func runEquationList(c *aiClient, getenv func(string) string, dir string) (strin
 		return "", err
 	}
 
-	path := filepath.Join(dir, "equations-"+k.Provider+".md")
+	name := "equations-" + k.Provider
+	if strings.TrimSpace(getenv("HALMOS_AI_ONLY")) != "" {
+		name += "-some"
+	}
+	path := filepath.Join(dir, name+".md")
 	report := fmt.Sprintf("# Equations from %s\n\nModel asked for: %s\n", k.Provider, c.providers[k.Provider].model)
 	var failed []error
 	for _, e := range list {
@@ -214,7 +220,11 @@ func runList(t *testing.T, env map[string]string, answer func(message string) (i
 	dir := filepath.Join(t.TempDir(), "bin")
 	path, err := runEquationList(testAIClient(t, srv.URL), func(name string) string { return env[name] }, dir)
 	if path != "" {
-		if want := filepath.Join(dir, "equations-"+provider+".md"); path != want {
+		name := "equations-" + provider + ".md"
+		if env["HALMOS_AI_ONLY"] != "" {
+			name = "equations-" + provider + "-some.md"
+		}
+		if want := filepath.Join(dir, name); path != want {
 			t.Errorf("the report is %s, want %s", path, want)
 		}
 		data, readErr := os.ReadFile(path)

@@ -170,7 +170,7 @@ func (r EquationRequest) message() (string, error) {
 		FailedError string   `json:"katex_error,omitempty"`
 	}{Description: r.Description, Background: r.Context, Latex: r.Latex, Failed: r.Failed, FailedError: r.FailedError}
 	if n := len(r.Corrections); n > 0 {
-		m.Earlier, m.Correction = slices.Clip(r.Corrections[:n-1]), r.Corrections[n-1]
+		m.Earlier, m.Correction = r.Corrections[:n-1], r.Corrections[n-1]
 	}
 	b, err := plainJSON(m)
 	return string(b), err

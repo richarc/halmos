@@ -247,7 +247,7 @@
   {
     "id": "spelled-population",
     "field": "mathematical biology",
-    "description": "the partial derivative of n with respect to t equals D times the second partial derivative of n with respect to x, plus r times n times one minus n over K",
+    "description": "the partial derivative of n with respect to t equals D times the second partial derivative of n with respect to x, plus r times n times the quantity one minus the ratio of n to K",
     "expected": "\\frac{\\partial n}{\\partial t} = D \\frac{\\partial^2 n}{\\partial x^2} + r n \\left( 1 - \\frac{n}{K} \\right)",
     "source": "Murray, Mathematical Biology. The Fisher–Kolmogorov equation in one dimension, not scaled."
   },
