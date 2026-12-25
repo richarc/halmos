@@ -5,6 +5,7 @@ import * as AIKeyService from "./aikeyservice.js";
 import * as CommandService from "./commandservice.js";
 import * as DemoService from "./demoservice.js";
 import * as DocumentService from "./documentservice.js";
+import * as EquationService from "./equationservice.js";
 import * as PortalService from "./portalservice.js";
 import * as SettingsService from "./settingsservice.js";
 import * as StyleService from "./styleservice.js";
@@ -15,6 +16,7 @@ export {
     CommandService,
     DemoService,
     DocumentService,
+    EquationService,
     PortalService,
     SettingsService,
     StyleService,
@@ -37,6 +39,10 @@ export type {
     DocMove,
     Document,
     Draft,
+    EquationAnswer,
+    EquationForm,
+    EquationRequest,
+    EquationSymbol,
     ExportImage,
     PDFHeading,
     PDFOutline,

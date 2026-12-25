@@ -1,0 +1,183 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+)
+
+// newTestEquationService is an EquationService whose providers are handler.
+func newTestEquationService(t *testing.T, store aiKeyStore, handler http.HandlerFunc) *EquationService {
+	t.Helper()
+	keys, _ := newTestAIKeyService(t, store, handler)
+	return NewEquationService(keys, nil)
+}
+
+// respond is an answer that did not come over the network.
+func respond(r *http.Request, status int, body string) *http.Response {
+	return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}
+}
+
+// heldAsk starts an Ask for "held-one" that the server holds until its request's
+// context closes, which closed reports. Any other is answered at once.
+func heldAsk(t *testing.T) (s *EquationService, result chan EquationAnswer, closed chan struct{}) {
+	t.Helper()
+	arrived, release := make(chan struct{}), make(chan struct{})
+	closed = make(chan struct{})
+	s = newTestEquationService(t, &memoryAIKeyStore{item: &aiKey{"anthropic", "k"}}, func(w http.ResponseWriter, r *http.Request) {
+		// The server notices a closed connection only once the body is read.
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), "held-one") {
+			_, _ = io.WriteString(w, providerReply("anthropic", goodAnswer))
+			return
+		}
+		close(arrived)
+		select {
+		case <-r.Context().Done():
+			close(closed)
+		case <-release:
+		}
+	})
+	t.Cleanup(sync.OnceFunc(func() { close(release) })) // before the server's own Close
+	result = make(chan EquationAnswer, 1)
+	go func() { result <- s.Ask(EquationRequest{Description: "held-one"}) }()
+	receive(t, arrived, "the request")
+	return s, result, closed
+}
+
+// wantNoAnswer checks an answer that is only a code.
+func wantNoAnswer(t *testing.T, got EquationAnswer, code string) {
+	t.Helper()
+	if got.Code != code || got.Found || got.Forms == nil || len(got.Forms) != 0 {
+		t.Errorf("got %+v, want only the code %q", got, code)
+	}
+}
+
+func TestAskOneAtATime(t *testing.T) {
+	s, result, closed := heldAsk(t)
+	got := s.Ask(EquationRequest{Description: "second"})
+	if got.Code != "" || !got.Found || len(got.Forms) != 1 {
+		t.Errorf("second: got %+v", got)
+	}
+	wantNoAnswer(t, receive(t, result, "the first answer"), "cancelled")
+	receive(t, closed, "the first request's end")
+}
+
+func TestAskCancel(t *testing.T) {
+	s, result, closed := heldAsk(t)
+	s.Cancel()
+	wantNoAnswer(t, receive(t, result, "the cancelled answer"), "cancelled")
+	receive(t, closed, "the request's end")
+
+	// Cancelling with nothing running does not touch the next one.
+	s.Cancel()
+	if got := s.Ask(EquationRequest{Description: "second"}); got.Code != "" || !got.Found {
+		t.Errorf("after: got %+v", got)
+	}
+
+	// An answer that had already arrived is dropped too, a refusal included.
+	for _, status := range []int{200, 401} {
+		s = newTestEquationService(t, &memoryAIKeyStore{item: &aiKey{"anthropic", "k"}}, answer(500))
+		s.keys.client.http.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+			s.Cancel()
+			return respond(r, status, providerReply("anthropic", goodAnswer)), nil
+		})
+		wantNoAnswer(t, s.Ask(EquationRequest{Description: "late"}), "cancelled")
+		if got := s.keys.State().Problem; got != "" {
+			t.Errorf("%d: problem %q", status, got)
+		}
+	}
+}
+
+func TestAskWithoutKey(t *testing.T) {
+	var requests sync.Map
+	handler := func(_ http.ResponseWriter, r *http.Request) { requests.Store(r, true) }
+	store := &memoryAIKeyStore{}
+	s := newTestEquationService(t, store, handler)
+	req := EquationRequest{Description: "d"}
+	wantNoAnswer(t, s.Ask(req), "no_key")
+
+	store.failLoad = true
+	wantNoAnswer(t, s.Ask(req), "keychain_read")
+
+	store = &memoryAIKeyStore{item: &aiKey{"anthropic", "k"}}
+	s = newTestEquationService(t, store, handler)
+	s.keys.available = false
+	wantNoAnswer(t, s.Ask(req), "unavailable")
+	if store.loads != 0 {
+		t.Errorf("the store was read %d times", store.loads)
+	}
+	requests.Range(func(any, any) bool {
+		t.Error("a request was sent")
+		return false
+	})
+}
+
+func TestRefusedKeyIsRemembered(t *testing.T) {
+	// The server refuses every question and accepts every key check.
+	status := 401
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.WriteHeader(status)
+		}
+	}
+	store := &memoryAIKeyStore{item: &aiKey{"anthropic", "k"}}
+	s := newTestEquationService(t, store, handler)
+	refuse := func() {
+		t.Helper()
+		wantNoAnswer(t, s.Ask(EquationRequest{Description: "d"}), "refused")
+		if got := s.keys.State(); !got.HasKey || got.Problem != "refused" {
+			t.Errorf("after a refusal: got %+v", got)
+		}
+	}
+	wantState := func(when, problem string) {
+		t.Helper()
+		if got := s.keys.State().Problem; got != problem {
+			t.Errorf("%s: problem %q, want %q", when, got, problem)
+		}
+	}
+
+	for _, key := range []string{"k", "other"} {
+		refuse()
+		if got := s.keys.CheckAndSaveKey("anthropic", key); got != "" {
+			t.Fatalf("saving %q: code %q", key, got)
+		}
+		wantState("after saving "+key, "")
+	}
+
+	refuse()
+	store.failSave = true
+	if got := s.keys.CheckAndSaveKey("anthropic", "new"); got != "keychain_save" {
+		t.Fatalf("code %q", got)
+	}
+	wantState("after a failed save", "refused")
+	store.failSave = false
+
+	store.failDelete = true
+	s.keys.RemoveKey()
+	wantState("after a failed removal", "refused")
+	store.failDelete = false
+	if got := s.keys.RemoveKey(); got != "" {
+		t.Fatalf("RemoveKey: code %q", got)
+	}
+	wantState("after removal", "")
+	// The same key, put back without a check.
+	store.item = &aiKey{"anthropic", "other"}
+	wantState("after removal and return", "")
+
+	status = 529
+	wantNoAnswer(t, s.Ask(EquationRequest{Description: "d"}), "busy")
+	wantState("after busy", "")
+
+	// The key is replaced while its request runs: only the one sent is marked.
+	s.keys.client.http.Transport = roundTrip(func(r *http.Request) (*http.Response, error) {
+		if err := store.Save(aiKey{"anthropic", "newer"}); err != nil {
+			return nil, err
+		}
+		return respond(r, 401, ""), nil
+	})
+	wantNoAnswer(t, s.Ask(EquationRequest{Description: "d"}), "refused")
+	wantState("after the old key's refusal", "")
+}

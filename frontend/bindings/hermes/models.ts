@@ -18,7 +18,8 @@ export interface AIState {
     "hasKey": boolean;
 
     /**
-     * Problem is keychain_read when the stored key could not be read.
+     * Problem is keychain_read when the stored key could not be read, and
+     * refused when its provider would not accept it.
      */
     "problem": string;
 }
@@ -181,6 +182,49 @@ export interface Draft {
      * draft was started from: another program wrote it since.
      */
     "changed": boolean;
+}
+
+/**
+ * EquationAnswer is an equation, or why there is none: Code is "" or a fixed
+ * code, and never the provider's words. Forms is never nil.
+ */
+export interface EquationAnswer {
+    "code": string;
+    "provider": string;
+
+    /**
+     * Model is the one asked for, AnsweredBy the one the answer names.
+     */
+    "model": string;
+    "answeredBy": string;
+    "found": boolean;
+    "message": string;
+    "forms": EquationForm[] | null;
+}
+
+export interface EquationForm {
+    "latex": string;
+    "summary": string;
+    "changed": string;
+    "symbols": EquationSymbol[] | null;
+}
+
+/**
+ * EquationRequest is what one click sends. Latex and Corrections, the new one
+ * last, are set on a correction; Failed and FailedError on a retry.
+ */
+export interface EquationRequest {
+    "description": string;
+    "context": string;
+    "latex": string;
+    "corrections": string[] | null;
+    "failed": string;
+    "failedError": string;
+}
+
+export interface EquationSymbol {
+    "symbol": string;
+    "meaning": string;
 }
 
 /**

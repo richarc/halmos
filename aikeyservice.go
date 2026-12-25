@@ -30,6 +30,9 @@ type AIKeyService struct {
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	gen    int
+	// refused is the key a provider last would not accept, or zero. It is
+	// held in memory only, and guarded by mu.
+	refused aiKey
 }
 
 func NewAIKeyService(settings *settingsStore) *AIKeyService {
@@ -50,7 +53,8 @@ type AIState struct {
 	Builders []string `json:"builders"`
 	Provider string   `json:"provider"`
 	HasKey   bool     `json:"hasKey"`
-	// Problem is keychain_read when the stored key could not be read.
+	// Problem is keychain_read when the stored key could not be read, and
+	// refused when its provider would not accept it.
 	Problem string `json:"problem"`
 }
 
@@ -70,7 +74,20 @@ func (s *AIKeyService) State() AIState {
 		return state
 	}
 	state.Provider, state.HasKey = k.Provider, ok
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ok && k == s.refused {
+		state.Problem = "refused"
+	}
 	return state
+}
+
+// keyRefused records that k's provider would not accept it, so that State asks
+// for a new key while k is the one stored.
+func (s *AIKeyService) keyRefused(k aiKey) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refused = k
 }
 
 // storedKey reads the key for the AI features. An item that does not name a
@@ -129,6 +146,7 @@ func (s *AIKeyService) CheckAndSaveKey(provider, key string) string {
 		log.Printf("ai: saving the key: %v", err)
 		return "keychain_save"
 	}
+	s.refused = aiKey{}
 	return ""
 }
 
@@ -175,6 +193,9 @@ func (s *AIKeyService) RemoveKey() string {
 	s.mu.Lock()
 	s.cancelLocked()
 	err := s.store.Delete()
+	if err == nil {
+		s.refused = aiKey{}
+	}
 	s.mu.Unlock()
 	if err != nil {
 		log.Printf("ai: removing the key: %v", err)
