@@ -582,10 +582,10 @@
   })
 
   async function insertCitation() {
-    // Same reasoning as the chartOpen guards below: the chart builder modal
+    // Same reasoning as the builderOpen guards below: a builder's modal
     // does not block the keyboard, so this must refuse to touch the document
     // while it's open rather than trust that focus alone kept it out.
-    if (chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     try {
       const picked = await DocumentService.PickCitations()
       if (picked) {
@@ -620,7 +620,7 @@
   // Insert → Cross-reference…: the editor's list at the cursor, every kind in
   // it. Refused while anything modal is up, as insertCitation is.
   function insertCrossref() {
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen || pendingAction || equationAsk) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen || pendingAction || equationAsk) return
     if (!crossrefTargets.some(pickable)) {
       toast("There's nothing to refer to yet. Give a figure or table a caption, or add a display equation.")
       return
@@ -646,7 +646,7 @@
   // A target without a label was chosen: a figure or table is labelled from
   // its caption straight away; an equation needs a name first.
   function pickCrossref(target: CrossrefTarget, from: number, to: number) {
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen || pendingAction || equationAsk) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen || pendingAction || equationAsk) return
     if (target.kind === 'eq') {
       equationError = null
       equationAsk = { target, from, to, typed: editor.textInRange(from, to) }
@@ -848,6 +848,11 @@
   }
 
   let chartOpen = $state(false)
+  let tableOpen = $state(false)
+  let equationOpen = $state(false)
+  // The one list of the builders, for every guard that keeps the document still
+  // while one is up.
+  const builderOpen = $derived(chartOpen || tableOpen || equationOpen)
   let chartInitial: BuilderState | null = $state(null)
   let chartTarget: { from: number; to: number; info: string } | null = null
 
@@ -857,8 +862,8 @@
     // mount, so reassigning chartInitial here would be ignored — but
     // chartTarget WOULD update, turning a pending insert into a replace of
     // whatever block the cursor happens to be in.
-    if (chartOpen) return
-    if (tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (builderOpen) return
+    if (newOpen || styleFinderOpen || tutorialOpen) return
     // Same guard as applyFormat: menu items fire regardless of focus, so
     // without it this would act on the hidden document behind the welcome pane.
     if (showWelcome) return
@@ -964,7 +969,6 @@
     chartTarget = null
   }
 
-  let tableOpen = $state(false)
   let tableInitial: PipeTable | null = $state(null)
   let tableTarget: { from: number; to: number } | null = null
   // The exact text captured at the target range when the builder opened.
@@ -980,7 +984,7 @@
 
   // Mirrors openChartBuilder guard for guard; see the comments there.
   function openTableBuilder() {
-    if (tableOpen || chartOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (showWelcome) return
     if (pendingAction || aiDialog) return
 
@@ -1049,7 +1053,7 @@
     // and, for the same reason, Cmd-B while the chart builder modal is open
     // would edit the document behind it.
     // Find a Style… too: its search field holds the focus, not the editor.
-    if (showWelcome || chartOpen || tableOpen || styleFinderOpen) return
+    if (showWelcome || builderOpen || styleFinderOpen) return
     const cmd = FORMAT_COMMANDS[name]
     if (cmd) editor.runCommand(cmd)
   }
@@ -1057,7 +1061,7 @@
   // Edit → Find (#18). Same guard as applyFormat: the accelerators fire on
   // the welcome screen and over the builders too.
   function applyFind(cmd: string) {
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (cmd === 'open' || cmd === 'replace' || cmd === 'next' || cmd === 'previous') editor.find(cmd)
   }
 
@@ -1072,7 +1076,7 @@
     // Same guard as applyFormat: menu accelerators fire regardless of focus,
     // so without it a chord on the welcome screen — or with the chart
     // builder open — would act on a hidden document.
-    if (showWelcome || chartOpen || tableOpen) return
+    if (showWelcome || builderOpen) return
     const cmd = FOLD_COMMANDS[name]
     if (cmd) editor.runCommand(cmd)
   }
@@ -1082,7 +1086,7 @@
     // focus, so without it this would write into the hidden document behind
     // the welcome pane — or into the one behind the chart builder, which
     // cannot intercept an event arriving through Go's bus.
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     editor.insertCodeBlockAtCursor(language)
   }
 
@@ -1099,7 +1103,7 @@
   }
 
   async function exportHTML() {
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     const docPath = path ?? ''
     try {
       const target = await DocumentService.ChooseHTMLExportPath(docPath)
@@ -1107,7 +1111,7 @@
       // The panel is not modal to the webview: the document may have
       // changed, and a page built from the new one would be saved under the
       // old one's name with its images resolved against the wrong folder.
-      const moved = () => (path ?? '') !== docPath || showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen
+      const moved = () => (path ?? '') !== docPath || showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen
       if (moved()) {
         toast('Export cancelled: the document changed')
         return
@@ -1140,7 +1144,7 @@
   // the document caused is counted against the person's limits. The first export on
   // a Mac that is not connected asks to connect, then carries on.
   async function exportPandoc(format: ExportFormat) {
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     const acct = await PortalService.Account()
     if (!acct.signedIn) {
       if (acct.error) {
@@ -1157,7 +1161,7 @@
   const formatName = (format: ExportFormat) => (format === 'docx' ? 'Word' : 'LaTeX')
 
   async function runExport(format: ExportFormat) {
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     const docPath = path ?? ''
     const source = content
     try {
@@ -1167,7 +1171,7 @@
       // Unlike the HTML page, the request is built from the text, matched
       // against what the preview drew, so an edit made meanwhile cancels too.
       const moved = () =>
-        (path ?? '') !== docPath || content !== source || showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen
+        (path ?? '') !== docPath || content !== source || showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen
       if (moved()) {
         toast('Export cancelled: the document changed')
         return
@@ -1356,7 +1360,7 @@
   const publishRemoteImages = remoteImageCache((url) => PortalService.ReadRemoteImage(url))
   let unpublishAsk = $state<{ id: string; title: string } | null>(null)
 
-  const publishBlocked = () => showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen
+  const publishBlocked = () => showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen
 
   // A second Publish… while the dialog is open brings it forward: starting
   // again would rebuild under the author and could race a send in flight.
@@ -1660,7 +1664,7 @@
   async function applyCitationStyle(choice: string) {
     // Same guard as applyFormat: the menu fires over the welcome pane and
     // over the builders and the New dialog.
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (choice === 'find') {
       styleFinderOpen = true
       return
@@ -1668,7 +1672,7 @@
     if (!STYLE_IDS.includes(choice)) {
       const installed = (await StyleService.Installed().catch(() => null)) ?? []
       if (!installed.some((st) => st.id === choice)) return
-      if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+      if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     }
     writeCitationStyle(choice)
   }
@@ -1686,14 +1690,14 @@
     // document the style was chosen for.
     if (!styleFinderOpen) return
     styleFinderOpen = false
-    if (showWelcome || chartOpen || tableOpen || newOpen) return
+    if (showWelcome || builderOpen || newOpen) return
     writeCitationStyle(id)
   }
 
   // Find a Style… → Choose a file…, for a style not in the repository.
   async function chooseStyleFile() {
     styleFinderOpen = false
-    if (showWelcome || chartOpen || tableOpen || newOpen) return
+    if (showWelcome || builderOpen || newOpen) return
     if (path === null) {
       toast('Save the document before choosing a style file')
       return
@@ -1708,7 +1712,7 @@
     }
     if (!chosen) return
     // The panel is not modal to the webview: the document may have changed.
-    if (path !== docPath || showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (path !== docPath || showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     writeCitationStyle(bibliographyReference(chosen, docPath))
   }
 
@@ -1725,12 +1729,12 @@
   let acknowledgementsOpen = $state(false)
 
   function requestAcknowledgements() {
-    if (chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     acknowledgementsOpen = true
   }
 
   function requestTutorial() {
-    if (chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     tutorialOpen = true
   }
 
@@ -1762,7 +1766,7 @@
   // image file is written at once and is not part of undo; the link goes in
   // through the editor, so it dirties the document and undoes like any text.
   async function pasteImage(file: Blob, type: string) {
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (path === null) {
       toast('Save the document before pasting images')
       return
@@ -1777,7 +1781,7 @@
       if (file.size === 0) throw new Error('the pasted image is empty')
       const rel = await DocumentService.SavePastedImage(docPath, await blobToBase64(file), ext)
       // The write is async: do not drop a link into a different document.
-      if (path !== docPath || showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+      if (path !== docPath || showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
       editor.insertImageLink(rel)
     } catch (e) {
       toast(`Could not paste the image: ${e}`)
@@ -1957,7 +1961,7 @@
   // always reports. Automatic: at launch, which only speaks up when there is
   // something to say — an offline launch must not nag.
   async function checkForUpdates(manual: boolean) {
-    if (manual && (chartOpen || tableOpen)) {
+    if (manual && (builderOpen)) {
       toast('Finish or cancel the chart or table before checking for updates.')
       return
     }
@@ -2031,7 +2035,7 @@
     // menu:new fires regardless of focus (and regardless of whether the
     // chart builder modal is covering the editor), so this must refuse
     // rather than swap the whole document out from under an open modal.
-    if (chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (dirty) {
       pendingAction = 'new'
       return
@@ -2131,7 +2135,7 @@
   function requestOpen() {
     // Same reasoning as requestNew: menu:open must not swap the document out
     // from under an open chart builder modal, or the New… dialog.
-    if (chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (dirty) {
       pendingAction = 'open'
       return
@@ -2153,7 +2157,7 @@
     // Same reasoning as requestNew: menu- and welcome-pane-triggered opens
     // must not swap the document out from under an open chart builder modal,
     // or the New… dialog.
-    if (chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (dirty) {
       pendingAction = 'open'
       pendingRecentPath = p
@@ -2371,7 +2375,7 @@
       portalAlert !== null,
   )
   const otherDialogOpen = $derived(otherModalOpen || publishOpen)
-  const dialogOpen = $derived(chartOpen || tableOpen || aiDialog !== null || otherDialogOpen)
+  const dialogOpen = $derived(builderOpen || aiDialog !== null || otherDialogOpen)
 
   // The command palette (⇧⌘P, View → Command Palette…). It closes before
   // any other menu command runs (onMenu below), and focus goes back first —
