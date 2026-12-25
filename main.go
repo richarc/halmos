@@ -4,6 +4,7 @@ import (
 	"embed"
 
 	"log"
+	"net/http"
 	"path/filepath"
 
 	"github.com/adrg/xdg"
@@ -112,10 +113,15 @@ func main() {
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
-			// Serves images living beside the user's document. Without it a
-			// document-relative <img src> resolves against the embedded
-			// bundle and 404s. See localimages.go.
-			Middleware: localImagesFor(docs.access),
+			// runtimeFilter sees every request first and refuses the page's
+			// Browser.OpenURL for anything but http and https; see
+			// runtimefilter.go. localImagesFor serves images living beside
+			// the user's document. Without it a document-relative <img src>
+			// resolves against the embedded bundle and 404s. See
+			// localimages.go.
+			Middleware: func(next http.Handler) http.Handler {
+				return runtimeFilter(localImagesFor(docs.access)(next))
+			},
 		},
 		Mac: application.MacOptions{
 			// False so closing the window leaves Hermes running in the Dock
