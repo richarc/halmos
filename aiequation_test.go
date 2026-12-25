@@ -368,6 +368,8 @@ func TestEquationFailures(t *testing.T) {
 	const otherReason = `{"error":{"code":400,"message":"provider-words","details":[{"reason":"OTHER"}]}}`
 	const noQuota = `{"error":{"code":"insufficient_quota","message":"provider-words"}}`
 
+	const noModel = `{"error":{"code":"model_not_found","message":"provider-words"}}`
+
 	for _, tc := range []struct {
 		status    int
 		body      string
@@ -387,7 +389,11 @@ func TestEquationFailures(t *testing.T) {
 		{500, words, "busy", aiProviderIDs},
 		{529, "provider-words", "busy", aiProviderIDs},
 		{403, words, "rejected", aiProviderIDs},
-		{404, words, "rejected", aiProviderIDs},
+		{404, words, "model_gone", aiProviderIDs},
+		{404, noModel, "model_gone", aiProviderIDs},
+		{400, noModel, "model_gone", []string{"openai"}},
+		{403, noModel, "model_gone", []string{"openai"}},
+		{403, noModel, "rejected", []string{"anthropic", "google"}},
 	} {
 		for _, provider := range tc.providers {
 			check(http.StatusText(tc.status), provider, tc.code, askEquation(t, provider, tc.status, tc.body, EquationRequest{}))

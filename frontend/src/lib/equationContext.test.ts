@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { insertionLine, opensEquation, precedingParagraph, sectionAt, stripHidden } from './equationContext'
+import { insertionLine, opensEquation, precedingParagraph, sectionAt, stripHidden, takesEquation } from './equationContext'
 
 /** The 1-based number of the line holding only |, which stands for the cursor. */
 function at(doc: string): [string, number] {
@@ -38,6 +38,37 @@ describe('stripHidden', () => {
     expect(stripHidden('a<!\u{200b}-- secret -->b')).toBe('ab')
     expect(stripHidden('a<!<!---->-- secret -->b')).toBe('ab')
   })
+})
+
+describe('takesEquation', () => {
+  /** With | for the cursor. */
+  const takes = (doc: string) => takesEquation(doc.replace('¦', ''), doc.indexOf('¦'))
+  const TABLE = '| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |'
+
+  it.each([
+    ['a heading', 'Text.\n\n## Ne¦xt\n'],
+    ['the marks of a heading', '#¦# Next\n'],
+    ['an underlined heading', 'Next¦\n====\n'],
+    ['a heading in a list', '- # Ne¦xt\n'],
+    ['the first row', TABLE.replace('a', 'a¦')],
+    ['the line under it', TABLE.replace('---', '-¦--')],
+    ['a later row', TABLE.replace('1', '1¦')],
+    ['the end of a row that is not the last', TABLE.replace('2 |', '2 |¦')],
+    ['the start of a row that is not the first', TABLE.replace('| 3', '¦| 3')],
+    ['the end of a table with a caption', TABLE + '¦\n\n: Values {#tbl:v}\n'],
+    ['a caption', TABLE + '\n\n: Val¦ues {#tbl:v}\n'],
+  ])('is false where it would split %s', (_where, doc) => expect(takes(doc)).toBe(false))
+
+  it.each([
+    ['the start of a heading', 'Text.\n\n¦## Next\n'],
+    ['the end of a heading', '## Next¦\n\nText.'],
+    ['the start of a table', '¦' + TABLE],
+    ['the end of a table', TABLE + '¦\n\nText.'],
+    ['the end of a caption', TABLE + '\n\n: Values {#tbl:v}¦\n'],
+    ['a list', '- one ¦two\n'],
+    ['a quote', '> one ¦two\n'],
+    ['a paragraph', 'one ¦two'],
+  ])('is true at %s', (_where, doc) => expect(takes(doc)).toBe(true))
 })
 
 describe('insertionLine', () => {

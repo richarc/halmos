@@ -13,11 +13,10 @@ import (
 // AIKeyService is the frontend's way to the user's own AI provider key:
 // checking and saving one, saying whether there is one, removing it, and
 // opening the page where the provider issues them. No method returns the key;
-// the AI features read it in Go with storedKey. In a build without AI mode it
-// does nothing: no request, no Keychain access, no page opened.
+// the AI features read it in Go with storedKey. When AI mode is not
+// available it does nothing: no request, no Keychain access, no page opened.
 type AIKeyService struct {
-	// available is aiModeAvailable, the build's switch; a field so the tests
-	// cover both values in every build.
+	// available is aiModeAvailable; a field so the tests cover both values.
 	available bool
 	store     aiKeyStore
 	client    *aiClient
@@ -49,7 +48,7 @@ func NewAIKeyService(settings *settingsStore) *AIKeyService {
 
 // AIState is what the frontend knows about AI mode. It never holds the key.
 type AIState struct {
-	// Available is the build's switch (aimode.go).
+	// Available is aiModeAvailable (aimode.go).
 	Available bool `json:"available"`
 	// Builders lists the builders that have AI help; never nil.
 	Builders []string `json:"builders"`
@@ -60,8 +59,8 @@ type AIState struct {
 	Problem string `json:"problem"`
 }
 
-// State says whether there is a key, and whose. In a build without AI mode it
-// leaves the Keychain alone.
+// State says whether there is a key, and whose. When AI mode is not
+// available it leaves the Keychain alone.
 func (s *AIKeyService) State() AIState {
 	state := AIState{Available: s.available, Builders: append([]string{}, aiBuilders...)}
 	if !s.available {
@@ -117,8 +116,8 @@ func (s *AIKeyService) storedKey() (aiKey, bool, error) {
 
 // CheckAndSaveKey asks the provider about key and stores it if accepted,
 // replacing the one before. It returns "" when saved, else a code; whatever
-// goes wrong, the old key stays. A check already running is cancelled. In a
-// build without AI mode it returns unavailable.
+// goes wrong, the old key stays. A check already running is cancelled. When
+// AI mode is not available it returns unavailable.
 //
 // Wails logs the arguments of every bound call at Debug level, and one of
 // these is the key. The app keeps Wails' default level, Info, so it is not
@@ -197,8 +196,8 @@ func (s *AIKeyService) cancelLocked() int {
 
 // RemoveKey deletes the key and sets aiMode back to unasked. It returns ""
 // or keychain_delete, when the key and the setting are as they were. A check
-// in progress is cancelled, so it cannot save a key after this. In a build
-// without AI mode it returns unavailable.
+// in progress is cancelled, so it cannot save a key after this. When AI
+// mode is not available it returns unavailable.
 func (s *AIKeyService) RemoveKey() string {
 	if !s.available {
 		return "unavailable"
@@ -225,8 +224,8 @@ func (s *AIKeyService) RemoveKey() string {
 	return ""
 }
 
-// OpenKeyPage opens the provider's page for making a key in the browser. In a
-// build without AI mode it returns an error.
+// OpenKeyPage opens the provider's page for making a key in the browser. When
+// AI mode is not available it returns an error.
 func (s *AIKeyService) OpenKeyPage(provider string) error {
 	if !s.available {
 		return errors.New("AI mode is not available in this build")

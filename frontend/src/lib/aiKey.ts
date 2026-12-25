@@ -26,6 +26,9 @@ export function keyMessage(code: string, provider: AIProvider): string {
       if (provider === 'google') return `${refused} A new key can take a minute to start working.`
       if (provider === 'openai') return `${refused} A restricted key must be allowed to list models.`
       return refused
+    // App.svelte's own: the check accepted the key, and the request did not.
+    case 'restricted':
+      return `${name} accepted this key but refused the request. If the key is restricted, it must also be allowed to generate text.`
     case 'malformed':
       return refused
     case 'not_usable': {

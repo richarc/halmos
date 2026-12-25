@@ -695,8 +695,8 @@
   // AI mode in the builders, with the user's own provider key: the button
   // beside a builder's title, the key dialog, the question about the default
   // and the app menu's AI Mode…. Go keeps the key (aikeyservice.go); this
-  // knows only whether there is one, and whose. Until State() answers, or in
-  // a build without AI mode, there is nothing to see.
+  // knows only whether there is one, and whose. Until State() answers, or
+  // when AI mode is not available, there is nothing to see.
   type AIDialog =
     | { kind: 'key'; from: 'builder' | 'menu'; provider: AIProvider; problem: string }
     // `opens` is the window to open once there is a key; null over an open one.
@@ -782,6 +782,7 @@
     const saved = aiDialog
     if (saved?.kind !== 'key') return
     aiAwaitsDefault = false
+    if (equation) equationKeySaved = true
     const read = await refreshAIState()
     // Closed while the state was read, by Discard or with the document.
     if (aiDialog !== saved) return
@@ -1106,11 +1107,11 @@
     await refreshAIState()
     if (!aiState.available || !equationPlace(wanted)) return
     if (aiState.hasKey && !aiState.problem) showEquationWindow(wanted)
-    else askEquationKey(wanted)
+    else askEquationKey(wanted, aiState.problem)
   }
 
-  function askEquationKey(opens: EquationWanted | null) {
-    aiDialog = { kind: 'key', from: 'equation', provider: equationProvider, problem: aiState.problem, opens }
+  function askEquationKey(opens: EquationWanted | null, problem: string) {
+    aiDialog = { kind: 'key', from: 'equation', provider: equationProvider, problem, opens }
   }
 
   function showEquationWindow(wanted: EquationWanted) {
@@ -1127,6 +1128,9 @@
   // dialog opens, and the window is told, so that it says to try again. When the
   // state could not be read, the refusal is taken at its word.
   let equationRefusal = $state.raw<((keyReplaced: boolean) => void) | null>(null)
+  // Whether a key was saved over the window since the last refusal, and has not
+  // worked yet. Its refusal is then no typing mistake: the check accepted it.
+  let equationKeySaved = false
   async function equationKeyRefused(): Promise<boolean> {
     const asking = equation
     await refreshAIState()
@@ -1138,9 +1142,17 @@
     const answer = equationRefusal
     equationRefusal = null
     const keyReplaced = untrack(() => !aiReadFailed && aiState.hasKey && !aiState.problem)
-    if (!keyReplaced) untrack(() => askEquationKey(null))
+    if (!keyReplaced) {
+      const restricted = equationKeySaved && untrack(() => aiState.problem) === 'refused'
+      equationKeySaved = false
+      untrack(() => askEquationKey(null, restricted ? 'restricted' : aiState.problem))
+    }
     answer(keyReplaced)
   })
+
+  function sayRecordFailed(record: string) {
+    toast(`The equation was inserted, but Halmos could not write ${record}.`)
+  }
 
   function insertEquation(result: EquationResult) {
     if (!equation) return
@@ -1152,7 +1164,11 @@
     editor.insertEquation(planEquationInsert(text, from, to, result.latex))
     const { description, corrections, context, by } = result
     const inserted = { ...by, description, corrections, context, latexGiven: result.given, latexInserted: result.latex, section }
-    EquationService.Inserted(inserted).catch((err) => console.warn('EquationService.Inserted:', err))
+    const record = recordName || 'the AI-use record'
+    EquationService.Inserted(inserted).catch((err) => {
+      console.warn('EquationService.Inserted:', err)
+      sayRecordFailed(record)
+    })
     leaveEquation()
   }
 
@@ -1161,6 +1177,7 @@
     equationShown = false
     equationProblem = ''
     equationRefusal = null
+    equationKeySaved = false
   }
 
   // The window can have opened from the key dialog, which has gone, so the
@@ -2508,6 +2525,11 @@
   // reached clean — a dirty close goes through the unsaved-changes dialog
   // first — so there is nothing here to save.
   function closeDocument() {
+    // Don't Save can still be finishing for New or Open: with no action left it
+    // goes no further.
+    pendingAction = null
+    pendingRecentPath = null
+    leaving = false
     drafts.reset()
     documentsOpened++
     draftWriteWarned = false
@@ -2693,7 +2715,7 @@
         'menu:insert-chart': () => openChartBuilder(),
         'menu:insert-table': () => openTableBuilder(),
         'menu:insert-equation': () => void openEquation(null),
-        'record:failed': (ev) => toast(`The equation was inserted, but Halmos could not write ${ev.data}.`),
+        'record:failed': (ev) => sayRecordFailed(ev.data),
         // '' is the Plain text item, and a legitimate payload — a bare fence.
         'menu:insert-code': (ev) => insertCodeBlock(ev.data),
         'menu:format': (ev) => applyFormat(ev.data),
@@ -2938,6 +2960,7 @@
       oninsert={insertEquation}
       onshown={(shown) => (equationShown = shown)}
       onrefused={equationKeyRefused}
+      onaccepted={() => (equationKeySaved = false)}
       oncancel={leaveEquation}
     />
   {/if}

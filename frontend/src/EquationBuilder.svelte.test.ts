@@ -46,7 +46,7 @@ async function show(extra: Record<string, unknown> = {}) {
   document.body.appendChild(target)
   const props = {
     provider: 'anthropic' as const, context: '', recordName: 'paper.ai.json', problem: '',
-    oninsert: vi.fn(), onshown: vi.fn(), onrefused: vi.fn(), oncancel: vi.fn(), ...extra,
+    oninsert: vi.fn(), onshown: vi.fn(), onrefused: vi.fn(), onaccepted: vi.fn(), oncancel: vi.fn(), ...extra,
   }
   const cmp = mount(EquationBuilder, { target, props })
   let mounted = true
@@ -651,11 +651,21 @@ describe('EquationBuilder: waiting and failures', () => {
     expect(w.box('equation-change').disabled).toBe(false)
   })
 
+  it('says that the key was accepted once the provider has answered with it', async () => {
+    const w = await show()
+    EquationService.Ask.mockResolvedValueOnce(answer({ code: 'refused' }))
+    await w.describe()
+    expect(w.props.onaccepted).not.toHaveBeenCalled()
+    EquationService.Ask.mockResolvedValueOnce(answer({ found: false, message: 'No.' }))
+    await w.describe()
+    expect(w.props.onaccepted).toHaveBeenCalledTimes(1)
+  })
+
   it('says to try again when the refusal was of a key since replaced', async () => {
     const w = await show({ onrefused: vi.fn(async () => true) })
     EquationService.Ask.mockResolvedValueOnce(answer({ code: 'refused' }))
     await w.describe('kept')
-    expect(w.alert()!.textContent!.trim()).toBe('Anthropic is busy. Try again in a minute.')
+    expect(w.alert()!.textContent!.trim()).toBe('The key was changed. Try again.')
     expect(w.box('equation-description').value).toBe('kept')
   })
 

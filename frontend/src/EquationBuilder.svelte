@@ -39,10 +39,12 @@
     /** The key is missing or was refused; the window stays as it is. True when
         another key has been stored since, so that asking again is enough. */
     onrefused: () => Promise<boolean>
+    /** The provider answered, so it takes the key. */
+    onaccepted: () => void
     oncancel: () => void
   }
 
-  const { provider, context, recordName, problem, oninsert, onshown, onrefused, oncancel }: Props = $props()
+  const { provider, context, recordName, problem, oninsert, onshown, onrefused, onaccepted, oncancel }: Props = $props()
 
   // Read once, so the text shown is the text sent.
   const paragraph = untrack(() => context)
@@ -115,6 +117,7 @@
     const result = await askEquation((r) => EquationService.Ask(r), request, () => id === question)
     if (id !== question) return
     waiting = false
+    if (result.kind !== 'failed') onaccepted()
     if (result.kind === 'forms') {
       accept(result.forms, result.by)
       shown = true
@@ -133,7 +136,7 @@
     if (id !== question || result.kind !== 'failed') return
     if (!['refused', 'no_key', 'keychain_read'].includes(result.code)) return
     if (!(await onrefused()) || id !== question) return
-    failure = { text: equationMessage('busy', provider) }
+    failure = { text: equationMessage('key_changed', provider) }
     await tick()
     scrollToFailure()
   }

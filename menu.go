@@ -140,7 +140,7 @@ func installMenu(app *application.App, win *application.WebviewWindow, docs *Doc
 
 	addExportMenu(menu, docEmit, cmds)
 	addEditMenu(menu, docEmit, cmds)
-	addInsertMenu(menu, docEmit, aiModeAvailable, cmds)
+	addInsertMenu(menu, docEmit, cmds)
 	var installed []StyleSummary
 	if styles != nil {
 		installed = styles.Installed()
@@ -603,7 +603,7 @@ func addAppMenu(menu *application.Menu, name string, onAccount, onAIMode func(),
 	appMenu.AddRole(application.Quit)
 }
 
-// aiModeAction is what AI Mode… does, or nil in a build without AI mode.
+// aiModeAction is what AI Mode… does, or nil when AI mode is not available.
 func aiModeAction(available bool, open func()) func() {
 	if !available {
 		return nil
@@ -655,9 +655,8 @@ func addPublishItems(file *application.Menu, emit func(name string, data ...any)
 }
 
 // addInsertMenu adds the Insert menu; emit is installMenu's docEmit, so a
-// hidden window drops these like every other document action. Without equation,
-// for a build without AI mode, there is no Equation….
-func addInsertMenu(menu *application.Menu, emit func(name string, data ...any), equation bool, cmds *commandSet) {
+// hidden window drops these like every other document action.
+func addInsertMenu(menu *application.Menu, emit func(name string, data ...any), cmds *commandSet) {
 	insertP := []string{"Insert"}
 	doc := commandOpts{needsDocument: true}
 	insert := menu.AddSubmenu("Insert")
@@ -680,11 +679,9 @@ func addInsertMenu(menu *application.Menu, emit func(name string, data ...any), 
 	cmds.item(insert.Add("Table…").SetAccelerator("shift+cmdorctrl+t"), insertP, func() {
 		emit("menu:insert-table", nil)
 	}, doc)
-	if equation {
-		cmds.item(insert.Add("Equation…"), insertP, func() {
-			emit("menu:insert-equation", nil)
-		}, doc)
-	}
+	cmds.item(insert.Add("Equation…"), insertP, func() {
+		emit("menu:insert-equation", nil)
+	}, doc)
 
 	// A submenu rather than a dialog: a code fence is a delimiter and a
 	// language name, and the only part carrying value is choosing the language

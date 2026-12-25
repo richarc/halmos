@@ -4,6 +4,7 @@
  * and the latex goes between $$ lines in the document.
  */
 import katex from 'katex'
+import { hasInvisible } from './equationContext'
 
 export const MAX_LATEX = 6000
 export const MAX_EXPAND = 1000
@@ -67,6 +68,22 @@ function check(raw: string, limit: number, displayMode: boolean): LatexCheck {
 
 export function checkLatex(raw: string): LatexCheck {
   return check(raw, MAX_LATEX, true)
+}
+
+/** Whether there is a % that is not \%, so that LaTeX would not draw what follows. */
+export function hasComment(latex: string): boolean {
+  return latex.match(/\\[^]|%/g)?.includes('%') ?? false
+}
+
+/**
+ * checkLatex for a model's answer, which must also hold nothing the author
+ * would not see drawn. `comments` is for a correction of LaTeX that has some:
+ * those are the author's.
+ */
+export function checkAnswer(raw: string, comments: boolean): LatexCheck {
+  if (!comments && hasComment(raw)) return { ok: false, error: 'A comment with % is not allowed.' }
+  if (hasInvisible(raw.replace(/\r\n?/g, '\n'))) return { ok: false, error: 'Invisible characters are not allowed.' }
+  return checkLatex(raw)
 }
 
 /** A symbol of the explanation as inline HTML, or null to show it as plain text. */

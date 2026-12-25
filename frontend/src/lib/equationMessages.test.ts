@@ -15,6 +15,11 @@ describe.each(NAMES)('equationMessage for %s', (provider, n) => {
     ['no_credit', `${n} reports a billing problem with this account. Check it at ${n}, then try again.`],
     ['busy', busy],
     ['rejected', `${n} could not take this request. Check your account's settings at ${n}.`],
+    [
+      'model_gone',
+      `This version of Halmos asks for a model that ${n} does not offer to this account. Check for an update to Halmos.`,
+    ],
+    ['key_changed', 'The key was changed. Try again.'],
     ['declined', `${n} declined this request. Try describing it differently.`],
     ['incomplete', `${n}'s answer was incomplete. Try again.`],
     ['unreachable', `Could not reach ${n}. Check your connection, then try again.`],

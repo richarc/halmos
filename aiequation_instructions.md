@@ -13,9 +13,10 @@ Answer with the JSON format you were given.
   covers equations that differ in a way that matters, such as the number of
   dimensions or whether a coefficient varies. Put the most common first.
 - "latex" is one display equation without $$ or \[ \] around it. Use only
-  commands that KaTeX supports. Do not define macros. Do not use \label,
-  \tag, links or images. Break a long equation over lines with the aligned
-  environment.
+  commands that both KaTeX and standard LaTeX with amsmath and amssymb have:
+  \mathbb{R}, not \R, and \operatorname*{argmin}, not \argmin. Do not define
+  macros or write comments. Do not use \label, \tag, links or images. Break a
+  long equation over lines with the aligned environment.
 - Use the standard notation of the field unless the author asks for another.
 - "summary" is one or two plain sentences: what the equation is, and what this
   form assumes.

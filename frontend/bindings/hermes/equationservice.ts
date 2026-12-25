@@ -18,7 +18,7 @@ import * as $models from "./models.js";
 /**
  * Ask sends req to the stored key's provider, cancelling any question still in
  * progress. Besides the codes of an answer it returns cancelled, no_key,
- * keychain_read and, in a build without AI mode, unavailable.
+ * keychain_read and, when AI mode is not available, unavailable.
  */
 export function Ask(req: $models.EquationRequest): $CancellablePromise<$models.EquationAnswer> {
     return $Call.ByID(4213423096, req);

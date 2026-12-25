@@ -6,7 +6,7 @@
  */
 export interface AIState {
     /**
-     * Available is the build's switch (aimode.go).
+     * Available is aiModeAvailable (aimode.go).
      */
     "available": boolean;
 

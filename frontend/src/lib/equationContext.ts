@@ -30,6 +30,11 @@ function removeInvisible(text: string): string {
   return text.replace(/\r\n?/g, '\n').replace(INVISIBLE, '')
 }
 
+/** Whether the text holds a character that stripHidden would remove as invisible. */
+export function hasInvisible(text: string): boolean {
+  return text.replace(INVISIBLE, '') !== text
+}
+
 export function stripHidden(text: string): string {
   let out = removeInvisible(text)
   // Until nothing changes: removing one comment can put another together.
@@ -187,8 +192,8 @@ const CLOSED_BLOCK = /\$\$[\s\S]*\$\$\s*(?:\{#eq:[^}]*\})?\s*$/
 
 /**
  * Whether an equation may go in at the offset: not in the frontmatter, nor in
- * maths, though just before and just after maths is fine. Code is left to the
- * editor's own parse (isWithinCode).
+ * maths, a heading or a table, though just before and just after those is
+ * fine. Code is left to the editor's own parse (isWithinCode).
  */
 export function takesEquation(text: string, at: number): boolean {
   const above = text.slice(0, at).split('\n')
@@ -198,6 +203,16 @@ export function takesEquation(text: string, at: number): boolean {
   const lines = text.split('\n').slice(above.length - 1 - line)
   const source = (from: number, to: number) => lines.slice(from, to).join('\n')
   const before = above.at(-1)!
+  const after = lines[line].slice(before.length)
+
+  for (const { type, map, meta } of tokens) {
+    if ((type !== 'heading_open' && type !== 'table_open') || !map) continue
+    // A table's caption is part of it.
+    const last: number = meta?.captionLastLine ?? map[1] - 1
+    if (line < map[0] || line > last) continue
+    const outside = (line === map[0] && before.trim() === '') || (line === last && after.trim() === '')
+    if (!outside) return false
+  }
 
   // The innermost block the line is in.
   let block: Token | undefined
@@ -210,7 +225,6 @@ export function takesEquation(text: string, at: number): boolean {
   const [first, end] = block.map
   if (block.type === 'math_block') {
     if (line === first && before.trim() === '') return true
-    const after = lines[line].slice(before.length)
     return line === end - 1 && after.trim() === '' && CLOSED_BLOCK.test(source(first, end))
   }
   const offset = source(first, line).length + (line > first ? 1 : 0) + before.length

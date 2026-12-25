@@ -5374,7 +5374,9 @@ describe('insert equation', () => {
   const DOC = '# Results\n\nThe rod cools.\n\nIt is thin.\n\n## Next\n\nLater text.\n'
   const CHANGED = 'The document changed while this window was open. Copy the LaTeX and insert it by hand.'
   const REFUSED = 'Anthropic did not accept this key. Check that you copied all of it.'
-  const BUSY = 'Anthropic is busy. Try again in a minute.'
+  const KEY_CHANGED = 'The key was changed. Try again.'
+  const RESTRICTED =
+    'Anthropic accepted this key but refused the request. If the key is restricted, it must also be allowed to generate text.'
   const IN_TEXT = 'Put the cursor in the text to insert an equation.'
 
   // What Go holds, as in 'AI mode' above, but with no builder that has AI help.
@@ -5629,6 +5631,57 @@ describe('insert equation', () => {
       expect(target.querySelector('.equation-notes')).not.toBeNull()
     })
 
+    describe('that passes the check but is refused for the request', () => {
+      const refuse = () =>
+        EquationService.Ask.mockImplementationOnce(async () => {
+          go = { ...go, problem: 'refused' }
+          return answer({ code: 'refused', forms: [] })
+        })
+      const again = (target: HTMLElement) => press(target, 'Show Equation')
+
+      it('says so when it was saved since the last refusal', async () => {
+        const target = await startOpen()
+        refuse()
+        await show(target)
+        expect(keyDialog(target).textContent).toContain(REFUSED)
+        await saveKey(target)
+        refuse()
+        await again(target)
+        expect(keyDialog(target).textContent).toContain(RESTRICTED)
+        expect(keyDialog(target).textContent).not.toContain(REFUSED)
+        // Nothing was saved in between, so there is nothing new to say of it.
+        await press(keyDialog(target), 'Cancel')
+        refuse()
+        await again(target)
+        expect(keyDialog(target).textContent).toContain(REFUSED)
+      })
+
+      it('does not say so once it has worked', async () => {
+        const target = await startOpen()
+        refuse()
+        await show(target)
+        await saveKey(target)
+        await again(target)
+        expect(target.querySelector('.equation-notes')).not.toBeNull()
+        refuse()
+        fill(target.querySelector<HTMLTextAreaElement>('#equation-change')!, 'flip the sign')
+        await press(target, 'Update')
+        expect(keyDialog(target).textContent).toContain(REFUSED)
+      })
+
+      it('does not say so in the next window', async () => {
+        const target = await startOpen()
+        refuse()
+        await show(target)
+        await saveKey(target)
+        await press(target, 'Cancel')
+        await send('menu:insert-equation')
+        refuse()
+        await show(target)
+        expect(keyDialog(target).textContent).toContain(REFUSED)
+      })
+    })
+
     it.each([
       ['no_key', { provider: '', hasKey: false }, 'Enable AI mode'],
       ['keychain_read', { provider: '', hasKey: false, problem: 'keychain_read' }, 'Could not read the key from the Keychain.'],
@@ -5720,7 +5773,7 @@ describe('insert equation', () => {
       await press(target, 'Done')
       expect(open(target)).toEqual(['Insert Equation'])
       // The request got nowhere, and only the window can say so.
-      expect(target.querySelector('#equation-failure')?.textContent).toContain(BUSY)
+      expect(target.querySelector('#equation-failure')?.textContent).toContain(KEY_CHANGED)
     })
 
     // Go ignores the old key's refusal, but still answers with it.
@@ -5747,7 +5800,7 @@ describe('insert equation', () => {
         await press(target, 'Done')
       }
       expect(open(target)).toEqual(['Insert Equation'])
-      expect(target.querySelector('#equation-failure')?.textContent).toContain(BUSY)
+      expect(target.querySelector('#equation-failure')?.textContent).toContain(KEY_CHANGED)
       expect(box(target).value).toBe('heat equation')
       await press(target, 'Show Equation')
       expect(target.querySelector('#equation-failure')).toBeNull()
@@ -5785,7 +5838,7 @@ describe('insert equation', () => {
       await saveKey(target)
       await press(target, 'Done')
       expect(open(target)).toEqual(['Insert Equation'])
-      expect(target.querySelector('#equation-failure')?.textContent).toContain(BUSY)
+      expect(target.querySelector('#equation-failure')?.textContent).toContain(KEY_CHANGED)
     })
 
     // The menu's key dialog says what the app does with a key.
@@ -5922,6 +5975,25 @@ describe('insert equation', () => {
       expect(open(target)).toEqual([])
       await send('menu:insert-equation')
       expect(target.textContent).not.toContain(CHANGED)
+    })
+
+    it.each([
+      ['a saved document', '/tmp/paper.md', 'paper.ai.json'],
+      ['an untitled one', '', 'the AI-use record'],
+    ])('says so when Go cannot be told of the equation in %s', async (_what, docPath, record) => {
+      let target: HTMLElement
+      if (docPath) target = await start()
+      else {
+        recents.current = []
+        target = mountApp().target
+        await settled()
+      }
+      await send('menu:insert-equation')
+      await show(target)
+      EquationService.Inserted.mockImplementationOnce(() => Promise.reject(new Error('lost')))
+      await press(target, 'Insert')
+      expect(text(target)).toContain(HEAT)
+      expect(toastText(target)).toBe(`The equation was inserted, but Halmos could not write ${record}.`)
     })
 
     it('says when the record could not be written', async () => {
@@ -6188,6 +6260,33 @@ describe('insert equation', () => {
       expect(how === 'quit' ? DocumentService.Quit : DocumentService.CloseWindow).toHaveBeenCalledTimes(1)
       expect(open(target)).toEqual([])
       expect(DocumentService.OpenPath).not.toHaveBeenCalled()
+    })
+
+    // Go was told that nothing is unsaved, so it closes without asking.
+    it.each([
+      ['menu:new', null],
+      ['menu:open', null],
+      ['menu:open-recent', '/tmp/other.md'],
+    ])('%s (%s) does not carry on after the window has closed, and the next quit asks', async (event, data) => {
+      const target = await start()
+      view(target).dispatch({ changes: { from: 0, insert: 'x' } })
+      flushSync()
+      await send(event, data)
+      const goOn = await dontSave(target)
+      DocumentService.OpenPath.mockClear()
+      DocumentService.Open.mockClear()
+      await send('document:closed')
+      await goOn()
+      await settled()
+      expect(open(target)).toEqual([])
+      expect(DocumentService.OpenPath).not.toHaveBeenCalled()
+      expect(DocumentService.Open).not.toHaveBeenCalled()
+
+      view(target).dispatch({ changes: { from: 0, insert: 'y' } })
+      flushSync()
+      await send('close:confirm', 'quit')
+      expect(open(target)).toEqual(['Unsaved changes'])
+      expect(DocumentService.Quit).not.toHaveBeenCalled()
     })
 
     it('a close asked for while a quit goes through does not replace it', async () => {

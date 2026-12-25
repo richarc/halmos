@@ -172,17 +172,8 @@ func (r EquationRequest) message() (string, error) {
 	if n := len(r.Corrections); n > 0 {
 		m.Earlier, m.Correction = r.Corrections[:n-1], r.Corrections[n-1]
 	}
-	b, err := plainJSON(m)
+	b, err := encodeJSON(m)
 	return string(b), err
-}
-
-// plainJSON is v as JSON, with <, > and & left as they are.
-func plainJSON(v any) ([]byte, error) {
-	var b bytes.Buffer
-	e := json.NewEncoder(&b)
-	e.SetEscapeHTML(false)
-	err := e.Encode(v)
-	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), err
 }
 
 // equationBody is the request in the provider's shape. It names no tools.
@@ -195,7 +186,7 @@ func equationBody(provider, model string, req EquationRequest) ([]byte, error) {
 	schema := json.RawMessage(equationSchema)
 	switch provider {
 	case "anthropic":
-		return plainJSON(object{
+		return encodeJSON(object{
 			"model":    model,
 			"system":   equationInstructions,
 			"messages": []object{{"role": "user", "content": message}},
@@ -206,7 +197,7 @@ func equationBody(provider, model string, req EquationRequest) ([]byte, error) {
 			"max_tokens": equationMaxTokens,
 		})
 	case "openai":
-		return plainJSON(object{
+		return encodeJSON(object{
 			"model": model,
 			"input": []object{
 				{"role": "system", "content": equationInstructions},
@@ -219,7 +210,7 @@ func equationBody(provider, model string, req EquationRequest) ([]byte, error) {
 		})
 	}
 	// Google names the model in the address.
-	return plainJSON(object{
+	return encodeJSON(object{
 		"systemInstruction": object{"parts": []object{{"text": equationInstructions}}},
 		"contents":          []object{{"role": "user", "parts": []object{{"text": message}}}},
 		"generationConfig": object{
@@ -246,6 +237,10 @@ func equationFailure(provider string, status int, body []byte) string {
 	// A body that does not fit leaves the fields empty.
 	_ = json.Unmarshal(body, &e)
 	switch {
+	// Every provider answers 404 for a model it does not have. OpenAI names the
+	// reason too, and can give it with another status.
+	case status == 404, provider == "openai" && e.Error.Code == "model_not_found":
+		return "model_gone"
 	case status == 401:
 		return "refused"
 	// Google answers 400 to some bad keys.

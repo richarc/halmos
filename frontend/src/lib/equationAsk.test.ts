@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import type { EquationAnswer, EquationForm, EquationRequest } from '../../bindings/hermes'
 import { askEquation } from './equationAsk'
-import { checkLatex } from './equationCheck'
+import { checkLatex, MAX_LATEX } from './equationCheck'
 
 const REQUEST: EquationRequest = {
   description: 'mass and energy',
@@ -93,6 +93,43 @@ describe('askEquation', () => {
     if (first.ok) throw new Error('the bad LaTeX passed')
     expect(ask.mock.calls).toEqual([[REQUEST], [{ ...REQUEST, failed: BAD, failedError: first.error }]])
     expect(result).toMatchObject({ kind: 'forms', forms: [{ latex: 'a = 1' }], by: { answeredBy: 'second' } })
+  })
+
+  it.each([
+    ['a comment', 'a = 1 % and b', '% is not allowed'],
+    ['a comment after a line break', 'a \\\\% b', '% is not allowed'],
+    ['an invisible character', 'a = \u{200b}1', 'nvisible characters are not allowed'],
+  ])('asks once more when the answer has %s', async (_what, latex, error) => {
+    const ask = asking(answer({ forms: [form(latex)] }), answer({ forms: [form('a = 1')] }))
+    const result = await askEquation(ask, REQUEST, live)
+    expect(ask).toHaveBeenCalledTimes(2)
+    expect(ask.mock.calls[1][0]).toMatchObject({ failed: latex, failedError: expect.stringContaining(error) })
+    expect(result).toMatchObject({ kind: 'forms', forms: [{ latex: 'a = 1' }] })
+  })
+
+  it.each(['50\\%', 'a\r\n\t+ b'])('takes %j, which hides nothing', async (latex) => {
+    const ask = asking(answer({ forms: [form(latex)] }))
+    expect(await askEquation(ask, REQUEST, live)).toMatchObject({ kind: 'forms' })
+    expect(ask).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the author's own comment through a correction", async () => {
+    const latex = 'a = 1 % my note\n+ c'
+    const correction = { ...REQUEST, latex: 'a = 1 % my note\n+ b', corrections: ['b is c'] }
+    expect(await askEquation(asking(answer({ forms: [form(latex)] })), correction, live)).toMatchObject({
+      kind: 'forms',
+      forms: [{ latex }],
+    })
+    // An escaped one is no comment.
+    const ask = asking(answer({ forms: [form(latex)] }), answer())
+    await askEquation(ask, { ...correction, latex: '50\\% + b' }, live)
+    expect(ask).toHaveBeenCalledTimes(2)
+  })
+
+  it('cuts the LaTeX it sends back to the limit', async () => {
+    const ask = asking(answer({ forms: [form('x'.repeat(MAX_LATEX + 500))] }), answer())
+    await askEquation(ask, REQUEST, live)
+    expect(ask.mock.calls[1][0].failed).toBe('x'.repeat(MAX_LATEX))
   })
 
   it('gives up after two requests', async () => {

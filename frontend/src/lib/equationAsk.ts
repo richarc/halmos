@@ -3,7 +3,7 @@
  * drawn. The author pays for each request, so there are never more than two.
  */
 import type { EquationAnswer, EquationRequest } from '../../bindings/hermes'
-import { checkLatex, checkSymbol } from './equationCheck'
+import { checkAnswer, checkSymbol, hasComment, MAX_LATEX } from './equationCheck'
 
 export interface ShownForm {
   latex: string
@@ -32,6 +32,7 @@ export async function askEquation(
   request: EquationRequest,
   live: () => boolean,
 ): Promise<AskResult> {
+  const comments = hasComment(request.latex)
   let next = request
   for (let attempt = 1; attempt <= 2; attempt++) {
     let answer: EquationAnswer
@@ -47,7 +48,7 @@ export async function askEquation(
     const forms: ShownForm[] = []
     let error = ''
     for (const { latex, summary, changed, symbols } of answer.forms ?? []) {
-      const checked = checkLatex(latex)
+      const checked = checkAnswer(latex, comments)
       if (!checked.ok) {
         error ||= checked.error
         continue
@@ -64,7 +65,7 @@ export async function askEquation(
       const { provider, model, answeredBy } = answer
       return { kind: 'forms', forms, by: { provider, model, answeredBy } }
     }
-    next = { ...request, failed: answer.forms?.[0]?.latex ?? '', failedError: error }
+    next = { ...request, failed: (answer.forms?.[0]?.latex ?? '').slice(0, MAX_LATEX), failedError: error }
   }
   return failed('undrawable')
 }
