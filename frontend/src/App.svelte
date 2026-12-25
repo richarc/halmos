@@ -711,6 +711,7 @@
 
   function setAIState(next: AIState) {
     aiState = next
+    aiReadFailed = false
     if (next.hasKey) {
       equationProvider = next.provider as AIProvider
       return
@@ -739,6 +740,8 @@
   // Read at launch and after every save, cancel and removal. The latest read
   // wins; one that fails changes nothing. True when its answer was used.
   let aiReads = 0
+  // Whether the latest read failed, so that aiState may be out of date.
+  let aiReadFailed = false
   async function refreshAIState(): Promise<boolean> {
     const read = ++aiReads
     try {
@@ -747,6 +750,7 @@
       setAIState(next)
     } catch (err) {
       console.warn('AIKeyService.State:', err)
+      if (read === aiReads) aiReadFailed = true
       return false
     }
     aiStateRead = true
@@ -1120,7 +1124,8 @@
   // The key is missing or was refused, and the window waits under the dialog.
   // While another dialog is up the key dialog waits too, until that one closes.
   // By then a new key may be stored, and the refusal was of the one before: no
-  // dialog opens, and the window is told, so that it says to try again.
+  // dialog opens, and the window is told, so that it says to try again. When the
+  // state could not be read, the refusal is taken at its word.
   let equationRefusal = $state.raw<((keyReplaced: boolean) => void) | null>(null)
   async function equationKeyRefused(): Promise<boolean> {
     const asking = equation
@@ -1132,7 +1137,7 @@
     if (!equationRefusal || aiDialog || otherDialogOpen || leaving) return
     const answer = equationRefusal
     equationRefusal = null
-    const keyReplaced = untrack(() => aiState.hasKey && !aiState.problem)
+    const keyReplaced = untrack(() => !aiReadFailed && aiState.hasKey && !aiState.problem)
     if (!keyReplaced) untrack(() => askEquationKey(null))
     answer(keyReplaced)
   })
@@ -2357,7 +2362,10 @@
     // By the time save() resolves, the dirty effect has queued the draft's
     // discard, and finishPending's quit branch settles it.
     if (leaving) return
-    if (!(await save())) pendingAction = null
+    const saved = await save()
+    // Don't Save was pressed meanwhile, and it finishes what was asked for.
+    if (leaving) return
+    if (!saved) pendingAction = null
     // Text that changed during the save is not saved: the dialog stays.
     else if (!dirty) finishPending()
   }
@@ -2407,10 +2415,15 @@
     const recentPath = pendingRecentPath
     pendingAction = null
     pendingRecentPath = null
+    // With no action a close or quit has overtaken this one, and leave() ends it.
+    if (!action) return
+    if (action === 'quit' || action === 'close') {
+      void leave(action)
+      return
+    }
     leaving = false
-    if (action === 'quit' || action === 'close') void leave(action)
-    else if (action === 'new') newOpen = true
-    else if (action === 'open') {
+    if (action === 'new') newOpen = true
+    else {
       if (recentPath) void openRecent(recentPath)
       else void doOpen()
     }
@@ -2418,6 +2431,9 @@
 
   async function leave(how: 'quit' | 'close') {
     leaving = true
+    // Whatever waited for the changes to be given up does not carry on after it.
+    pendingAction = null
+    pendingRecentPath = null
     // The window goes too, and a dialog must not flash up over it.
     equationRefusal = null
     try {
@@ -2637,7 +2653,7 @@
           const intent = ev.data === 'close' ? 'close' : 'quit'
           // Already on the way out, with nothing left to ask.
           if (leaving) {
-            void leave(intent)
+            void leave(pendingAction === 'quit' ? 'quit' : intent)
             return
           }
           // Go asks with a builder open even for a clean document (mustAsk), so

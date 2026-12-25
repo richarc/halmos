@@ -5754,6 +5754,40 @@ describe('insert equation', () => {
       expect(target.querySelector('.equation-notes')).not.toBeNull()
     })
 
+    it('asks for a key when the state cannot be read after a refusal', async () => {
+      const target = await startOpen()
+      EquationService.Ask.mockImplementationOnce(async () => {
+        AIKeyService.State.mockImplementationOnce(() => Promise.reject(new Error('lost')))
+        return answer({ code: 'refused', forms: [] })
+      })
+      await show(target)
+      expect(open(target)).toEqual(['Insert Equation', 'AI mode'])
+      expect(target.querySelector('#equation-failure')).toBeNull()
+      await saveKey(target)
+      expect(open(target)).toEqual(['Insert Equation'])
+    })
+
+    it('does not ask when a new key was saved after the state could not be read', async () => {
+      const target = await startOpen()
+      let refuse = () => {}
+      EquationService.Ask.mockImplementationOnce(
+        () => new Promise((resolve) => (refuse = () => resolve(answer({ code: 'refused', forms: [] })))),
+      )
+      await show(target)
+      go = { ...go, provider: '', hasKey: false }
+      AIKeyService.RemoveKey.mockImplementationOnce(async () => '')
+      await send('menu:ai-mode')
+      await press(target, 'Remove Key')
+      await send('menu:ai-mode')
+      AIKeyService.State.mockImplementationOnce(() => Promise.reject(new Error('lost')))
+      refuse()
+      await settled()
+      await saveKey(target)
+      await press(target, 'Done')
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(target.querySelector('#equation-failure')?.textContent).toContain(BUSY)
+    })
+
     // The menu's key dialog says what the app does with a key.
     it.each([
       [[], 'When you ask for an equation'],
@@ -6068,6 +6102,100 @@ describe('insert equation', () => {
       await press(dialog(target, 'Unsaved changes'), 'Cancel')
       clean()
       await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1))
+    })
+
+    /** Holds the giving up of the changes until the test lets it go on. */
+    async function dontSave(target: HTMLElement) {
+      let clean = () => {}
+      DocumentService.SetDirty.mockImplementationOnce(() => new Promise<undefined>((resolve) => (clean = () => resolve(undefined))))
+      await press(dialog(target, 'Unsaved changes'), "Don't Save")
+      return async () => {
+        clean()
+        await settled()
+      }
+    }
+
+    // Save, then Don't Save while it runs: the text counts as saved by then, so
+    // the save's end must not stop the way out.
+    it.each([
+      ['fails', () => Promise.reject(new Error('disk full'))],
+      ['ends in a conflict', async () => ({ conflict: true })],
+      ['is done', async () => ({ conflict: false })],
+    ])('a slow save that %s does not stop a quit without it', async (how, end) => {
+      const { target, give, gone } = await leaving('quit')
+      let finish = () => {}
+      DocumentService.Save.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve(end()))))
+      await press(dialog(target, 'Unsaved changes'), 'Save')
+      const goOn = await dontSave(target)
+      give()
+      finish()
+      await settled()
+      const asks = [...target.querySelectorAll<HTMLElement>('dialog[open]')].at(-1)!
+      if (how === 'ends in a conflict') {
+        expect(asks.getAttribute('aria-label')).not.toBe('Unsaved changes')
+        await press(asks, 'Cancel')
+      }
+      expect(open(target)).not.toContain('Discard equation')
+      await goOn()
+      await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1))
+    })
+
+    it('a Save As panel that is cancelled does not stop a quit without saving', async () => {
+      recents.current = []
+      const { target } = mountApp()
+      await settled()
+      view(target).dispatch({ changes: { from: 0, insert: 'x' } })
+      flushSync()
+      await send('close:confirm', 'quit')
+      let cancelPanel = () => {}
+      DocumentService.SaveAs.mockImplementationOnce(() => new Promise((resolve) => (cancelPanel = () => resolve(''))))
+      await press(dialog(target, 'Unsaved changes'), 'Save')
+      const goOn = await dontSave(target)
+      cancelPanel()
+      await settled()
+      await goOn()
+      await vi.waitFor(() => expect(DocumentService.Quit).toHaveBeenCalledTimes(1))
+    })
+
+    it('Cancel during a save that fails leaves the changes unsaved', async () => {
+      const { target, gone } = await leaving('quit')
+      let fail = () => {}
+      DocumentService.Save.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = () => reject(new Error('disk full')))))
+      await press(dialog(target, 'Unsaved changes'), 'Save')
+      await press(dialog(target, 'Unsaved changes'), 'Cancel')
+      fail()
+      await settled()
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(DocumentService.SetDirty.mock.calls.at(-1)).toEqual([true])
+      expect(gone).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['menu:new', null, 'close'],
+      ['menu:new', null, 'quit'],
+      ['menu:open-recent', '/tmp/other.md', 'close'],
+      ['menu:open-recent', '/tmp/other.md', 'quit'],
+    ])('%s (%s) does not carry on after a %s asked for meanwhile', async (event, data, how) => {
+      const target = await start()
+      view(target).dispatch({ changes: { from: 0, insert: 'x' } })
+      flushSync()
+      await send(event, data)
+      const goOn = await dontSave(target)
+      DocumentService.OpenPath.mockClear()
+      await send('close:confirm', how)
+      await goOn()
+      await settled()
+      expect(how === 'quit' ? DocumentService.Quit : DocumentService.CloseWindow).toHaveBeenCalledTimes(1)
+      expect(open(target)).toEqual([])
+      expect(DocumentService.OpenPath).not.toHaveBeenCalled()
+    })
+
+    it('a close asked for while a quit goes through does not replace it', async () => {
+      const { target } = await leaving('quit')
+      const goOn = await dontSave(target)
+      await send('close:confirm', 'close')
+      await goOn()
+      await vi.waitFor(() => expect(DocumentService.Quit).toHaveBeenCalledTimes(1))
     })
 
     it('still quits when Go cannot be told that the changes are given up', async () => {
