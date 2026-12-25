@@ -84,8 +84,10 @@ check, and are not inserted.
 
 **By hand.** Edit the **LaTeX** box, and the equation follows as you type.
 While the text cannot be drawn, Halmos says "This LaTeX cannot be drawn yet"
-and you cannot insert it. After an edit, the model's explanation is marked
-"Before your edits", because it may no longer match.
+and you cannot insert it. Halmos also refuses LaTeX that defines commands,
+holds links, images, `\verb` or HTML commands, or is over 6,000 characters.
+After an edit, the model's explanation is marked "Before your edits",
+because it may no longer match.
 
 **The marks.** After an update, Halmos compares the new LaTeX with the
 version before it and marks every part that differs. A small mark also shows
@@ -117,16 +119,17 @@ do not pass through Halmos's servers.
 | Halmos's fixed instructions to the model | Every request |
 | Your key, and Halmos's name and version | Every request |
 | The preceding paragraph | Every request, if you ticked the box |
-| The current LaTeX, with your edits, and all the corrections that led to it | When you click Update |
-| The LaTeX that could not be drawn, and the error | When Halmos asks again (see below) |
+| The current LaTeX, with your edits, the change you ask for, and the corrections before it | When you click Update |
+| The LaTeX that Halmos could not use, and the reason | When Halmos asks again (see below) |
 
 Nothing else in the document is sent: not the rest of the text, the title,
 the file name or the bibliography. Comments (`<!-- … -->`) and invisible
 characters are taken out of the paragraph before you see it and before it is
 sent.
 
-If the model's answer cannot be drawn, Halmos asks once more by itself, so
-one click can make two requests. It never makes more than two.
+If the model's answer cannot be drawn, or holds a comment (`%`) or invisible
+characters, Halmos asks once more by itself, so one click can make two
+requests. It never makes more than two.
 
 Halmos asks OpenAI not to store the request. What any provider keeps, and
 for how long, is set by its own terms.
@@ -170,7 +173,9 @@ done and not proof. Halmos adds to the file and keeps what is already in it.
 Deleting an equation from the document does not delete its entry.
 
 If you rename or move the document while it is open in Halmos, the record
-moves with it. Save As copies the record to the new name. If you rename the
+moves with it. Save As copies the record to the new name. If the copy fails,
+the new record starts without the earlier entries. Halmos tries again each
+time you save, until you quit. If you rename the
 document while Halmos does not have it open, rename the record too.
 
 If Halmos cannot write the file, the equation stays in the document and
@@ -184,11 +189,14 @@ until you quit. Repair the file, then save the document.
 | Halmos says (with your provider's name) | What to do |
 |---|---|
 | Anthropic did not accept this key. | Paste the key again, or make a new one. |
+| Anthropic accepted this key but refused the request. | If the key is restricted, allow it to generate text on the provider's site, or use another key. |
+| The key was changed. Try again. | The request used the key you have since replaced. Ask again. |
+| This version of Halmos asks for a model that Anthropic does not offer to this account. | Choose Help → Check for Updates…. |
 | Anthropic reports a billing problem with this account. | Check your account on the provider's site. |
 | Anthropic is busy. | Try again in a minute. |
 | Anthropic could not write this equation: | The model did not know the name, or found no equation in the description. The reason follows. Spell out the terms. |
 | Anthropic returned an equation Halmos cannot draw. | Describe it differently, or in smaller parts. |
-| Put the cursor in the text to insert an equation. | The cursor is in the frontmatter, in code or inside another equation. Move it. |
+| Put the cursor in the text to insert an equation. | The cursor is in the frontmatter, in code, in a heading or table, or inside another equation. Move it. |
 | The document changed while this window was open. | Copy the LaTeX and insert it by hand. |
 
 What you typed stays in the window, so you can try again.

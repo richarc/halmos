@@ -71,7 +71,8 @@ Update the safety design with a dated note at each place when this is built.
 
 - **Insert → Equation…**, after Table…, and in the command palette. No
   shortcut. Like the other Insert items it needs an open document, and does
-  nothing while another dialog is open. *(design call)*
+  nothing while another dialog is open. *(design call)* It is refused within
+  a heading or a table, which it would split *(added 2026-12-25)*.
 - **Typing `$$`** on an otherwise empty line shows one suggestion at the
   cursor, "Describe an equation…", in the list citations use *(Craig)*.
   - **Tab** or a click opens the window. Return keeps its usual meaning, a
@@ -204,7 +205,9 @@ reviewed. Craig reads it before release. It says:
   several that differ in a way that matters. Never ask a question.
 - Say what each form assumes and what each symbol means, briefly.
 - Use the standard notation of the field, unless the author says otherwise.
-- Use only LaTeX that KaTeX draws. Break a long equation over aligned lines.
+- Use only LaTeX that KaTeX draws and that standard LaTeX with amsmath and
+  amssymb has too, for the exports, and no comments *(added 2026-12-25)*.
+  Break a long equation over aligned lines.
 - On a correction, change only what was asked and keep every other term as it
   is, then say what changed.
 - If the name is not recognised, say so. Do not invent an equation.
@@ -247,6 +250,10 @@ The safety design's LaTeX checks apply. In addition *(design call)*:
 - Commands that define macros (`\def`, `\gdef`, `\newcommand` and the
   like) are refused: a definition could change other equations.
 - Blank lines are removed from inside the LaTeX.
+- A model's answer with a `%` comment or invisible characters is refused, as
+  the author would not see that text drawn. A comment is allowed in a
+  correction of LaTeX that already has one. Edits by hand may have them.
+  *(added 2026-12-25)*
 - Of several forms, those that fail are dropped. If none passes, Halmos sends
   one automatic retry with the error. If that fails, it says "Anthropic
   returned an equation Halmos cannot draw. Try describing it differently."
@@ -259,6 +266,9 @@ The provider's own text is never shown or logged. What was typed stays.
 | Answer | What happens |
 |---|---|
 | 401 | The key dialog opens over the window with "did not accept this key", as the key design says. A new key returns to the window |
+| A refusal of a key saved over the window since the last refusal *(added 2026-12-25)* | The key dialog opens with "Anthropic accepted this key but refused the request. If the key is restricted, it must also be allowed to generate text." |
+| A refusal of the old key after a new one was saved *(added 2026-12-25)* | "The key was changed. Try again." |
+| 404, or OpenAI's code `model_not_found` *(added 2026-12-25)* | "This version of Halmos asks for a model that Anthropic does not offer to this account. Check for an update to Halmos." |
 | 402, or a spending limit the provider reports clearly | "Anthropic reports a billing problem with this account. Check it at Anthropic, then try again." |
 | 429, 5xx | "Anthropic is busy. Try again in a minute." |
 | Other 4xx | "Anthropic could not take this request. Check your account's settings at Anthropic." |
