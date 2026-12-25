@@ -44,6 +44,11 @@ describe('planEquationInsert', () => {
     expect(insert('Above.\n\n|    code')).toBe('Above.\n\n' + EQ + '\n\n    code')
   })
 
+  it('keeps the indentation when the cursor is just after it', () => {
+    expect(insert('Above.\n\n    |code')).toBe('Above.\n\n' + EQ + '\n\n    code')
+    expect(insert('- a\n  |- b')).toBe('- a\n\n' + EQ + '\n\n  - b')
+  })
+
   it('trims the LaTeX so that $$ stays on its own lines', () => {
     expect(insert('|', '\nx = 1\n')).toBe(EQ + '\n')
   })

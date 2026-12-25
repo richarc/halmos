@@ -22,6 +22,7 @@ describe('stripHidden', () => {
       0x0, 0x8, 0xb, 0xc, 0x1b, 0x7f, 0x85,
       0xfe00, 0xfe0f, 0xe0100, 0xe01ef,
       0x115f, 0x1160, 0x3164, 0xffa0,
+      0x34f, 0x180b, 0x180d, 0x180f, 0x17b4, 0x17b5, 0x2065, 0xe0002,
     ]
     for (const c of hidden) expect(stripHidden('a' + String.fromCodePoint(c) + 'b'), c.toString(16)).toBe('ab')
   })
@@ -125,6 +126,22 @@ describe('precedingParagraph', () => {
   })
 })
 
+describe('precedingParagraph, comment marks near backticks', () => {
+  it.each([
+    ['after a lone backtick in a heading', '# A `\n<!--\ntype ` here'],
+    ['between backticks in two list items', '- a `\n- <!-- `'],
+    ['between escaped backticks', 'A \\` <!-- \\` b'],
+    ['after a backtick in maths', 'Seen $`$ <!-- `'],
+    ['beside the same mark in code', '`<!--` then <!--'],
+  ])('hides what follows a comment %s', (_name, before) => {
+    expect(above(before + '\n\nSECRET.\n\n|')).toBe('')
+  })
+
+  it('is not hidden by code spans holding the mark in an earlier paragraph', () => {
+    expect(above('Type `<!--` or `<!-- x`\nhere.\n\nSeen.\n\n|')).toBe('Seen.')
+  })
+})
+
 describe('sectionAt', () => {
   it('gives the nearest heading above', () => {
     expect(sectionAt('# One\n\n## Two *here*\n\nText.\n\n# Three', 5)).toBe('Two *here*')
@@ -133,6 +150,12 @@ describe('sectionAt', () => {
   it('is empty with none', () => {
     expect(sectionAt('Text.\n\n# Later', 1)).toBe('')
     expect(sectionAt('---\n# a yaml comment\n---\n\nText.', 5)).toBe('')
+  })
+
+  it('keeps a comment mark written as code', () => {
+    expect(sectionAt('## Use `<!--` marks\n\nText.', 3)).toBe('Use `<!--` marks')
+    // With a real comment too, which mark is code is not certain.
+    expect(sectionAt('## Use `<!--` marks <!-- x -->\n\nText.', 3)).toBe('Use `')
   })
 
   it('leaves out what cannot be seen', () => {

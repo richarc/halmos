@@ -14,11 +14,14 @@ import { tableCaptionPlugin } from './tableCaptions'
 // a one-line labelled equation.
 const md = createMarkdownParser().use(tableCaptionPlugin).use(equationPlugin)
 
-/** Format and control characters (not tab or line break), variation selectors, blank Hangul fillers. */
+/**
+ * Format and control characters (not tab or line break), variation selectors,
+ * blank Hangul fillers and whatever else Unicode says is not displayed.
+ */
 const INVISIBLE =
-  /(?![\t\n])[\p{Cf}\p{Cc}\u{fe00}-\u{fe0f}\u{e0100}-\u{e01ef}\u{115f}\u{1160}\u{3164}\u{ffa0}]/gu
+  /(?![\t\n])[\p{Cf}\p{Cc}\u{fe00}-\u{fe0f}\u{e0100}-\u{e01ef}\u{115f}\u{1160}\u{3164}\u{ffa0}\p{Default_Ignorable_Code_Point}]/gu
 const COMMENT = /<!--[\s\S]*?(?:-->|$)/g
-const CODE_SPAN = /(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/g
+const OPENER = /<!--/g
 /** What may stand beside an image on its own line. */
 const BESIDE_IMAGE = /^\s*(?:\{#fig:[^}]*\})?\s*$/
 
@@ -64,20 +67,47 @@ function parse(markdown: string, line: number, upToLine = false): Parsed {
 
 /**
  * Where the body's comments are, a comment left open in an earlier block
- * included. A comment mark inside code is visible text, so code is blanked
- * before looking.
+ * included. A <!-- the parser reads as code is visible text, so it is blanked
+ * before looking; one it cannot be certain of counts as a comment.
  */
 function commentRanges({ body, tokens, starts }: Parsed): [number, number][] {
-  const blank = (text: string) => text.replace(/[^\n]/g, ' ')
   let masked = body
-  for (const token of tokens) {
-    if ((token.type !== 'fence' && token.type !== 'code_block') || !token.map) continue
-    const from = starts[token.map[0]]
-    const to = starts[token.map[1]] ?? body.length
-    masked = masked.slice(0, from) + blank(masked.slice(from, to)) + masked.slice(to)
+  const blankOpeners = ([first, next]: [number, number]) => {
+    const from = starts[first]
+    const to = starts[next] ?? body.length
+    masked = masked.slice(0, from) + masked.slice(from, to).replace(OPENER, '    ') + masked.slice(to)
   }
-  masked = masked.replace(CODE_SPAN, blank)
+  // Inline tokens say what their code spans hold, not where they are, so a
+  // block's marks are code only if its code spans account for every one.
+  const inCode = new Map<string, { map: [number, number]; count: number }>()
+  for (const { type, map, children } of tokens) {
+    if (!map) continue
+    if (type === 'fence' || type === 'code_block') blankOpeners(map)
+    if (type !== 'inline') continue
+    const block = inCode.get(String(map)) ?? { map, count: 0 }
+    for (const child of children ?? []) {
+      if (child.type === 'code_inline') block.count += child.content.match(OPENER)?.length ?? 0
+    }
+    inCode.set(String(map), block)
+  }
+  for (const { map, count } of inCode.values()) {
+    const source = body.slice(starts[map[0]], starts[map[1]] ?? body.length)
+    if (count > 0 && source.match(OPENER)?.length === count) blankOpeners(map)
+  }
   return [...masked.matchAll(COMMENT)].map((m) => [m.index, m.index + m[0].length])
+}
+
+/** The source of the lines a block maps to, without what is in comments. */
+function uncommented({ body, starts }: Parsed, comments: [number, number][], map: [number, number]): string {
+  let from = starts[map[0]]
+  const end = starts[map[1]] ?? body.length
+  let text = ''
+  for (const [open, close] of comments) {
+    if (close <= from || open >= end) continue
+    text += body.slice(from, Math.max(from, open))
+    from = close
+  }
+  return text + body.slice(from, end)
 }
 
 /** An image or display maths with nothing else is a figure or equation, not prose. */
@@ -101,7 +131,7 @@ function isProse(inline: Token): boolean {
  */
 export function precedingParagraph(markdown: string, line: number): string {
   const parsed = parse(markdown, line)
-  const { body, tokens, env, starts } = parsed
+  const { tokens, env, starts } = parsed
   const comments = commentRanges(parsed)
   for (let i = tokens.length - 1; i >= 0; i--) {
     const { type, level, map } = tokens[i]
@@ -112,15 +142,7 @@ export function precedingParagraph(markdown: string, line: number): string {
       return ''
     }
     if (type !== 'paragraph_open') continue
-    let from = starts[map[0]]
-    const end = starts[map[1]] ?? body.length
-    let text = ''
-    for (const [open, close] of comments) {
-      if (close <= from || open >= end) continue
-      text += body.slice(from, Math.max(from, open))
-      from = close
-    }
-    const paragraph = stripHidden(text + body.slice(from, end)).trim()
+    const paragraph = stripHidden(uncommented(parsed, comments, map)).trim()
     // Judged once stripped: a comment beside an image does not make it prose.
     if (isProse(md.parseInline(paragraph, env)[0])) return paragraph
   }
@@ -132,11 +154,12 @@ export function sectionAt(markdown: string, line: number): string {
   const parsed = parse(markdown, line)
   const comments = commentRanges(parsed)
   let section = ''
-  for (const [i, { type, level, map }] of parsed.tokens.entries()) {
+  for (const { type, level, map } of parsed.tokens) {
     if (type !== 'heading_open' || level !== 0 || !map || map[0] > parsed.line) continue
     const start = parsed.starts[map[0]]
     if (comments.some(([from, to]) => start >= from && start < to)) continue
-    section = stripHidden(parsed.tokens[i + 1].content).trim()
+    // Parsed again without its comments: a <!-- written as code stays.
+    section = md.parse(uncommented(parsed, comments, map), {})[1]?.content.trim() ?? ''
   }
   return section
 }
