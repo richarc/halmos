@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** If a script ever ran in the app's page, it could not write, open or read a file the author did not choose, and could not open any address but `http(s)`.
+**Goal:** If a script ever ran in the app's page, it could not write or open a file the author did not choose, could not read anything beyond the image, `.bib` and `.csl` files a document can name, and could not open any address but `http(s)`.
 
 **Architecture:** One in-memory record in Go, `fileAccess`, holds the paths Go itself handed out (panels, recents, Finder, the tutorial) and reads the open document's path. Every Go method that takes a path from the frontend checks it there. A request filter in front of Wails' runtime refuses the page's `Browser.OpenURL` for anything but `http(s)`.
 

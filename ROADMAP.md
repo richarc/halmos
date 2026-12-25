@@ -507,8 +507,9 @@ Ideas noted along the way, not yet committed to a release:
   image (or a chart's image mark) and show that server it was opened. A setting
   to block those could come later. The second line of defence, built
   2026-12-25, is in Go: it checks the paths and addresses the page passes it,
-  so a script that did run in the page could not write, open or read files the
-  author did not choose, or open anything but `http` and `https` addresses
+  so a script that did run in the page could not write or open files the
+  author did not choose, read anything beyond the image, `.bib` and `.csl`
+  files a document can name, or open anything but `http` and `https` addresses
   (`docs/superpowers/specs/2026-12-24-prompt-injection-safety-design.md`).
 - ~~Two document types: single-file, and a multi-part type living in a
   directory.~~ **Dropped 2026-08-06.** Halmos stays single-file. The research

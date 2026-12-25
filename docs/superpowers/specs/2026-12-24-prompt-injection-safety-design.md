@@ -233,14 +233,17 @@ scripts open documents through the same list or panel; if one does not, it
 is exempt only while `HERMES_DEMO` is set. *(design call)*
 
 Reads matter too: a file read in could leave through Publish, Export or an
-AI request. The same rule covers readers *(design call)*:
+AI request. Readers of what a document names are limited differently
+*(design call)*: `docPath` must be the open document, but the file it names
+may be in any folder (absolute and `..` names are allowed, because authors
+keep libraries elsewhere), so only its type limits it. A script could still
+read any file of these types.
 
 - `ReadBibliography(path, docPath)` and `WatchBibliography` read only a
-  file with a bibliography extension (`.bib`, `.json`, `.yaml`, as the app
-  already accepts), relative to the open document or chosen in a panel.
-- `ReadImageDataURI` and the image route already read images only
-  (`localImageFile`); they gain the check that `docPath` is the open
-  document.
+  `.bib` file.
+- `ResolveStyle` reads only a `.csl` file.
+- `ReadImageDataURI`, `ReadExportImage` and the image route read images only
+  (`localImageFile`).
 
 ### Opening addresses
 
@@ -298,8 +301,9 @@ roadmap's "Prompt-injection safety" item names this design. *(design call)*
   and an answer that does not parse; it accepts a long real equation.
 - A model's question containing Markdown, HTML, a link or an image shows as
   literal text.
-- Each path-taking method refuses a path no panel returned, including one in
-  `~/Library/LaunchAgents`, and accepts the paths the normal flows use.
+- Each method that writes or opens a path refuses one no panel returned,
+  including one in `~/Library/LaunchAgents`, and accepts the paths the normal
+  flows use. Readers refuse a `docPath` that is not the open document.
 - `OpenPath` refuses a path Go did not hand out, and accepts a recent
   document after a restart and one handed over by Finder.
 - `CreateDocument` accepts a `bibName` with a folder, `..` or an absolute
