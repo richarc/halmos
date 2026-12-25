@@ -50,6 +50,14 @@ func (s *DocumentService) trackDocument(path string, data []byte) {
 	s.startWatching()
 }
 
+// openDocPath is the tracked document's path, "" when none is open. It takes
+// docMu, so never call it while holding that.
+func (s *DocumentService) openDocPath() string {
+	s.docMu.Lock()
+	defer s.docMu.Unlock()
+	return s.doc.path
+}
+
 // AcceptDiskVersion makes version the base, so the next Save does not treat
 // it as a conflict. Only the version last seen on disk is accepted: anything
 // else is stale, and accepting it would let a Save overwrite a change the

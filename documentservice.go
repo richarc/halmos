@@ -33,6 +33,7 @@ type DocumentService struct {
 	recentsPath string
 	settings    *settingsStore
 	drafts      *draftStore
+	access      *fileAccess
 	dirty       atomic.Bool
 	builderOpen atomic.Bool
 	// Set by Quit: the user has already answered the unsaved-changes dialog
@@ -94,6 +95,7 @@ func NewDocumentService(recentsPath string) *DocumentService {
 		caywBase:    "http://127.0.0.1:23119",
 		version:     appVersion,
 	}
+	s.access = newFileAccess(s.openDocPath, s.readRecents, os.Getenv(demoEnv) != "")
 	s.drafts.prune(time.Now())
 	s.onDocMoved = func(from, to string) {
 		_ = s.drafts.move(from, to)
