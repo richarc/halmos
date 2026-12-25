@@ -36,8 +36,9 @@
     oninsert: (result: EquationResult) => void
     /** Whether an equation has been shown, so that closing must ask. */
     onshown: (shown: boolean) => void
-    /** The key is missing or was refused; the window stays as it is. */
-    onrefused: () => void
+    /** The key is missing or was refused; the window stays as it is. True when
+        another key has been stored since, so that asking again is enough. */
+    onrefused: () => Promise<boolean>
     oncancel: () => void
   }
 
@@ -51,6 +52,8 @@
   let description = $state('')
   let useParagraph = $state(false)
   let change = $state('')
+  // The correction Back last put in that box.
+  let putBack = ''
 
   // What came back. The step follows from it. `asked` is what the forms or the
   // equation answer; `description` may have been edited since.
@@ -126,10 +129,16 @@
       if (text) failure = { text }
     }
     await focusOn(field)
-    document.getElementById('equation-failure')?.scrollIntoView?.({ block: 'nearest' })
+    scrollToFailure()
     if (id !== question || result.kind !== 'failed') return
-    if (['refused', 'no_key', 'keychain_read'].includes(result.code)) onrefused()
+    if (!['refused', 'no_key', 'keychain_read'].includes(result.code)) return
+    if (!(await onrefused()) || id !== question) return
+    failure = { text: equationMessage('busy', provider) }
+    await tick()
+    scrollToFailure()
   }
+  const scrollToFailure = () => document.getElementById('equation-failure')?.scrollIntoView?.({ block: 'nearest' })
+
   function showEquation(field: string) {
     if (description.trim() === '') return
     const next: Asked = { description, context: useParagraph ? paragraph : '' }
@@ -178,8 +187,10 @@
     const from = step
     if (current) {
       // The correction that made it, to be reworded.
-      if (change.trim() === '') change = current.corrections.at(-1) ?? change
+      if (change.trim() === '') change = putBack = current.corrections.at(-1) ?? ''
       versions = versions.slice(0, -1)
+      // It was about this form's equation, and may not fit another's.
+      if (versions.length === 0 && change === putBack) change = ''
     } else offered = null
     // Within a step the button keeps the focus, for going back again.
     if (step !== from) void focusOn(stepField())

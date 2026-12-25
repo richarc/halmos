@@ -91,7 +91,7 @@ func (s *EquationService) Ask(req EquationRequest) EquationAnswer {
 }
 
 // Cancel stops the question in progress. Its answer is not returned, even if
-// it has already arrived.
+// it has just arrived; only a refusal that Ask is already noting still is.
 func (s *EquationService) Cancel() {
 	s.mu.Lock()
 	defer s.mu.Unlock()

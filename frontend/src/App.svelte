@@ -787,7 +787,6 @@
       aiDialog = { ...saved, provider, problem: aiState.problem }
       return
     }
-    equationNeedsKey = false
     if (saved.from === 'equation') {
       aiDialog = null
       if (saved.opens) showEquationWindow(saved.opens)
@@ -1120,16 +1119,22 @@
 
   // The key is missing or was refused, and the window waits under the dialog.
   // While another dialog is up the key dialog waits too, until that one closes.
-  let equationNeedsKey = $state(false)
-  async function equationKeyRefused() {
+  // By then a new key may be stored, and the refusal was of the one before: no
+  // dialog opens, and the window is told, so that it says to try again.
+  let equationRefusal = $state.raw<((keyReplaced: boolean) => void) | null>(null)
+  async function equationKeyRefused(): Promise<boolean> {
     const asking = equation
     await refreshAIState()
-    if (asking && equation === asking) equationNeedsKey = true
+    if (!asking || equation !== asking) return false
+    return new Promise((resolve) => (equationRefusal = resolve))
   }
   $effect(() => {
-    if (!equationNeedsKey || aiDialog || otherDialogOpen) return
-    equationNeedsKey = false
-    untrack(() => askEquationKey(null))
+    if (!equationRefusal || aiDialog || otherDialogOpen || leaving) return
+    const answer = equationRefusal
+    equationRefusal = null
+    const keyReplaced = untrack(() => aiState.hasKey && !aiState.problem)
+    if (!keyReplaced) untrack(() => askEquationKey(null))
+    answer(keyReplaced)
   })
 
   function insertEquation(result: EquationResult) {
@@ -1150,7 +1155,7 @@
     equation = null
     equationShown = false
     equationProblem = ''
-    equationNeedsKey = false
+    equationRefusal = null
   }
 
   // The window can have opened from the key dialog, which has gone, so the
@@ -2351,24 +2356,43 @@
   async function confirmSave() {
     // By the time save() resolves, the dirty effect has queued the draft's
     // discard, and finishPending's quit branch settles it.
-    if (await save()) finishPending()
-    else pendingAction = null
+    if (leaving) return
+    if (!(await save())) pendingAction = null
+    // Text that changed during the save is not saved: the dialog stays.
+    else if (!dirty) finishPending()
   }
+
+  function cancelPending() {
+    if (leaving) return
+    pendingAction = null
+    pendingRecentPath = null
+  }
+
+  // Set from when the author gives up the changes, or nothing is left to ask,
+  // until the document has gone. There is no way back in between: the text
+  // counts as saved by then, so another question could only lose it.
+  let leaving = $state(false)
 
   async function confirmDiscard() {
     // Before the changes are given up: Keep Editing must keep them unsaved.
-    if (askAboutBuilderFirst()) return
+    if (leaving || askAboutBuilderFirst()) return
+    leaving = true
     savedContent = content // treat current text as accepted; clears dirty
     disk.gone = false
-    await DocumentService.SetDirty(false)
+    try {
+      await DocumentService.SetDirty(false)
+    } catch (err) {
+      console.warn('SetDirty:', err)
+    }
     // The dirty effect above has queued the draft's discard by now; a quit
     // that follows must not outrun it.
     await drafts.settle()
-    finishPending()
+    finishPending(true)
   }
 
   // An equation asked for before a close or quit can arrive behind the
-  // unsaved-changes dialog. It is asked about before the close goes on.
+  // unsaved-changes dialog. It is asked about before the close goes on, while
+  // the document's own changes are still unsaved, or once they are saved.
   function askAboutBuilderFirst(): boolean {
     if (!builderHasWork || (pendingAction !== 'quit' && pendingAction !== 'close')) return false
     builderClose = pendingAction
@@ -2376,18 +2400,33 @@
     return true
   }
 
-  function finishPending() {
-    if (askAboutBuilderFirst()) return
+  /** `givenUp`: the author has given up the changes, so nothing more is asked. */
+  function finishPending(givenUp = false) {
+    if (!givenUp && askAboutBuilderFirst()) return
     const action = pendingAction
     const recentPath = pendingRecentPath
     pendingAction = null
     pendingRecentPath = null
-    if (action === 'quit') void drafts.settle().then(() => DocumentService.Quit())
-    else if (action === 'close') void drafts.settle().then(() => DocumentService.CloseWindow())
+    leaving = false
+    if (action === 'quit' || action === 'close') void leave(action)
     else if (action === 'new') newOpen = true
     else if (action === 'open') {
       if (recentPath) void openRecent(recentPath)
       else void doOpen()
+    }
+  }
+
+  async function leave(how: 'quit' | 'close') {
+    leaving = true
+    // The window goes too, and a dialog must not flash up over it.
+    equationRefusal = null
+    try {
+      await drafts.settle()
+      await (how === 'quit' ? DocumentService.Quit() : DocumentService.CloseWindow())
+    } catch (err) {
+      console.warn('leave:', err)
+    } finally {
+      leaving = false
     }
   }
 
@@ -2596,6 +2635,11 @@
           // 'close' from the window's close button, 'quit' from ⌘Q. Anything
           // else is treated as a quit, the older and safer reading.
           const intent = ev.data === 'close' ? 'close' : 'quit'
+          // Already on the way out, with nothing left to ask.
+          if (leaving) {
+            void leave(intent)
+            return
+          }
           // Go asks with a builder open even for a clean document (mustAsk), so
           // an uncommitted chart, table or equation is never dropped without a
           // word. Its dialog comes first; the unsaved-changes one, if needed,
@@ -2877,7 +2921,7 @@
       problem={equationProblem}
       oninsert={insertEquation}
       onshown={(shown) => (equationShown = shown)}
-      onrefused={() => void equationKeyRefused()}
+      onrefused={equationKeyRefused}
       oncancel={leaveEquation}
     />
   {/if}
@@ -2930,20 +2974,12 @@
     label="Unsaved changes"
     title="Unsaved changes"
     role="alertdialog"
-    onclose={() => {
-      pendingAction = null
-      pendingRecentPath = null
-    }}
+    onclose={cancelPending}
   >
     <p>"{filename}" has unsaved changes.</p>
     {#snippet footer()}
       <button class="dialog-alt" onclick={() => void confirmDiscard()}>Don't Save</button>
-      <button
-        onclick={() => {
-          pendingAction = null
-          pendingRecentPath = null
-        }}>Cancel</button
-      >
+      <button onclick={cancelPending}>Cancel</button>
       <button class="primary" onclick={() => void confirmSave()}>Save</button>
     {/snippet}
   </Dialog>

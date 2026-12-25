@@ -413,6 +413,24 @@ describe('EquationBuilder: check and correct', () => {
     expect(w.button('Update')!.disabled).toBe(false)
   })
 
+  it('drops a correction it put back when Back leaves for the forms, but not one typed', async () => {
+    const w = await show()
+    answers(form('a'), form('b'))
+    await w.describe('several')
+    await w.click('Use This Form')
+    answers(form('a+1'))
+    await w.update('add one')
+    await w.click('Back')
+    expect(w.box('equation-change').value).toBe('add one')
+    await w.click('Back')
+    await w.click('Use This Form')
+    expect(w.box('equation-change').value).toBe('')
+    w.type('equation-change', 'my own words')
+    await w.click('Back')
+    await w.click('Use This Form')
+    expect(w.box('equation-change').value).toBe('my own words')
+  })
+
   it('goes back to the description when there was one form', async () => {
     const w = await checking()
     await w.click('Back')
@@ -631,6 +649,14 @@ describe('EquationBuilder: waiting and failures', () => {
     expect(w.latex()).toBe('a')
     expect(w.box('equation-change').value).toBe('kept too')
     expect(w.box('equation-change').disabled).toBe(false)
+  })
+
+  it('says to try again when the refusal was of a key since replaced', async () => {
+    const w = await show({ onrefused: vi.fn(async () => true) })
+    EquationService.Ask.mockResolvedValueOnce(answer({ code: 'refused' }))
+    await w.describe('kept')
+    expect(w.alert()!.textContent!.trim()).toBe('Anthropic is busy. Try again in a minute.')
+    expect(w.box('equation-description').value).toBe('kept')
   })
 
   it('says what went wrong with an update, and clears it when the author types', async () => {
