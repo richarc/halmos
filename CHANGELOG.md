@@ -40,6 +40,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Security: updated es-toolkit (used by Mermaid diagrams) to 1.54.0, for a
   published advisory.
 
+### Security
+
+- Halmos saves, exports and opens only files you chose: in an Open or
+  Save panel, in Finder, among your recent documents, or in Getting
+  Started. It reads a bibliography, style or image only for the open
+  document. This holds even if a script ran inside the app's window.
+- Links open in your browser only when they are http or https addresses;
+  any other kind of address is refused, so a link cannot start another
+  app.
+- File → New… asks for a new bibliography's file name without a folder;
+  the file is created beside the document.
+
 ## [1.1.0] - 2026-12-06
 
 ### Added
