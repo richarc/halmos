@@ -211,8 +211,10 @@ The rule: **Go writes only to a path the author chose in a save or open
 panel, or to the open document's own path, or into the open document's
 folder for the files that belong beside it** (pasted images in its
 `images/`, a new document's bibliography in the same folder as the
-document: a `bibName` with a folder in it, `..`, or an absolute path is
-refused). Go remembers the paths its panels returned, and these methods
+document: any name that would make Go write must be a plain `.bib` file
+name; a `bibName` with a folder in it, `..`, or an absolute path is accepted
+only when `bibContent` is empty and the file already exists (New… with an
+existing library, which writes nothing)). Go remembers the paths its panels returned, and these methods
 refuse any other with an error the frontend shows. *(design call)* The panel already belongs to
 Go (`SaveAs`, the export panels, the new-document flow), so the author's
 flows do not change. The builder lists every method that takes a path,
@@ -256,6 +258,11 @@ worry)*:
   `CLAUDE.md` as a known limit, and the Go method above still closes the
   app's own paths.
 
+As built: the plan narrowed Wails' own `OpenURL` with a request filter in
+front of the runtime (`runtimefilter.go`), so no separate Go method was
+added. The frontend still calls the runtime's `Browser.OpenURL`, which now
+opens only `http` and `https` addresses.
+
 ### Show in Finder
 
 `RevealExport(path)` runs `open -R <path>`: the path is passed as an
@@ -295,10 +302,13 @@ roadmap's "Prompt-injection safety" item names this design. *(design call)*
   `~/Library/LaunchAgents`, and accepts the paths the normal flows use.
 - `OpenPath` refuses a path Go did not hand out, and accepts a recent
   document after a restart and one handed over by Finder.
-- `CreateDocument` refuses a `bibName` with a folder, `..` or an absolute
-  path; `SavePastedImage` refuses a `docPath` that is not the open document.
-- The Go method for opening addresses refuses every scheme but `http(s)`,
-  including an app's own scheme.
+- `CreateDocument` accepts a `bibName` with a folder, `..` or an absolute
+  path only when `bibContent` is empty and the file already exists (New… with
+  an existing library, which writes nothing), and writes only under a plain
+  `.bib` file name; `SavePastedImage` refuses a `docPath` that is not the open
+  document.
+- The request filter refuses the page's `OpenURL` for every scheme but
+  `http(s)`, including an app's own scheme.
 - The policy test: the built `index.html` carries the policy (exists already
   in some form; extend if needed).
 

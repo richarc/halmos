@@ -1,7 +1,7 @@
 /**
  * The app page's Content-Security-Policy, added to index.html by the
- * production build (vite.config.ts). Not in development, where Vite's live
- * reload needs a socket to its own server.
+ * build (every `vite build`, development builds included; vite.config.ts).
+ * Not in `vite dev`, where Vite's live reload needs a socket to its own server.
  *
  * A document can come from anyone, and the preview renders it in this page,
  * so the page may send requests only to the app itself (connect-src), run

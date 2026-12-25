@@ -182,7 +182,54 @@ Rule: for `/wails/runtime`, when the call is object 9, the filter lets it throug
 - [ ] **Step 3: Build** `wails3 task build && wails3 task run`, and confirm the binary is new (`strings "bin/Halmos Editor" | grep -c "Halmos did not choose that file"` is at least 1).
 - [ ] **Step 4: Craig checks the normal flows still work**, each once: Open; Open Recent; double-click a `.md` in Finder with the app closed and with it open; New… with a new bibliography; Save; Save As; move the open document in Finder, then edit and Save; paste an image; Export PDF, HTML, Word; Show in Finder on the export toast; Getting Started (new and "earlier"); a document whose frontmatter names an absolute `.bib` and a `.csl` file; a link in the preview opens in the browser; Help → Guides.
 - [ ] **Step 5: Refusals, in a dev build** (`wails3 task run:test`, then Safari → Develop → the app → Console; see the `web-inspector` skill):
-  - `wails.Browser.OpenURL("vnc://localhost")` is refused and nothing opens; `wails.Browser.OpenURL("https://example.com")` opens.
-  - Calling the bound `DocumentService.Save` with `~/Library/LaunchAgents/test.plist` fails and no file appears; the same for `OpenPath("~/.zshrc")` (as a full path).
-  The exact console expressions depend on how the bindings are exposed in a dev build; the implementer writes them into this step before handing over.
+  The page has no global for the runtime or the bindings (they are bundled
+  into the app's script), so these send the same requests the runtime sends.
+  Paste this helper once. Do not `import('/wails/runtime.js')` instead: a
+  second copy of the runtime takes over the app's event delivery.
+
+  ```js
+  rt = (object, args) => fetch('/wails/runtime', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-wails-client-id': window._wails.clientId },
+    body: JSON.stringify({ object, method: 0, args }),
+  }).then(async (r) => console.log(r.status, await r.text()))
+  ```
+
+  - `Browser.OpenURL` with another scheme. Expected: `403 Halmos refused this
+    call from the page`, and nothing opens.
+
+    ```js
+    rt(9, { url: 'vnc://localhost' })
+    ```
+
+  - `Browser.OpenURL` with a web address. Expected: `200`, and the browser
+    opens the page.
+
+    ```js
+    rt(9, { url: 'https://example.com' })
+    ```
+
+  - `DocumentService.Save` (binding id 494444433). Put your macOS account name
+    in `home`. Expected: `422`, with "Halmos did not choose that file" in the
+    answer.
+
+    ```js
+    home = '/Users/YOUR_NAME'
+    rt(0, { 'call-id': 'check-save', methodID: 494444433, args: [home + '/Library/LaunchAgents/test.plist', 'test', true] })
+    ```
+
+    Then in Terminal, `ls ~/Library/LaunchAgents/test.plist` says no such
+    file.
+
+  - `DocumentService.OpenPath` (binding id 3640861155). Expected: the same
+    `422`, and none of the file's text in the answer. `.zshrc` must not be in
+    Open Recent, or it counts as chosen.
+
+    ```js
+    rt(0, { 'call-id': 'check-open', methodID: 3640861155, args: [home + '/.zshrc'] })
+    ```
+
+  A `422` that says "unknown bound method id" means the ids have changed: take
+  the new ones from `frontend/bindings/hermes/documentservice.ts`. Run these
+  without `HERMES_DEMO` set, which counts every path as chosen.
 - [ ] **Step 6: Commit** `docs: file and link hardening`.

@@ -153,6 +153,10 @@ in "Later" below.
       untrusted. Prerequisite: the Content-Security-Policy item in the
       backlog, which is settled and built as part of this one. Ships with
       the first AI feature, not after it.
+      The spec is
+      `docs/superpowers/specs/2026-12-24-prompt-injection-safety-design.md`.
+      Its file and link hardening is built (2026-12-25); the AI rules are
+      still to come, with LaTeX from a prompt.
       *Moved from "Later" on 2026-12-13.*
 - [ ] **AI-use record.** Every Halmos AI action is recorded automatically:
       prompt, model and version, what was inserted, accepted or edited.
@@ -495,24 +499,17 @@ Ideas noted along the way, not yet committed to a release:
   during the v0.11 A/B). Correct, but wasted work. Either delay the first
   render until the formatter is known, or let the second pass adopt the
   first's finished embeds instead of starting from the placeholders.
-- Security hardening for third-party documents. A `.md` file can cause the app
-  to make a network request on open, with no click and no prompt: a
-  `vega-lite` block whose spec carries `data.url` is fetched by `vega-loader`
-  the moment the preview renders, and `embedChart` passes no loader
-  restriction. A URL alone leaks that the document was opened, and from which
-  IP. The webview also sets **no Content-Security-Policy**, so the same is true
-  of any other remote reference a document can express — a remote `<img>`, for
-  instance. A `default-src 'self'` policy, with an explicit allowance for the
-  Zotero picker on `127.0.0.1:23119`, would close the whole class in one
-  change. It needs a decision first, though: it would also block remote chart
-  data and remote images, which some users legitimately want, so the useful
-  version is probably a setting — off by default for safety, or on by default
-  with a per-document prompt.
-  Audited 2026-08-06: this is the *only* way Halmos reaches the network beyond
-  the Zotero picker. No `fetch`, `XMLHttpRequest` or `WebSocket` anywhere in
-  `frontend/src`; one `http.Client` in Go, pointed at localhost. The ~60 URLs
-  in the bundle are identifiers (XML namespaces, CSL style IDs, ORCIDs), not
-  endpoints, and are never fetched.
+- Security hardening for third-party documents. The app page has had a
+  Content-Security-Policy since 2026-10-23 (`frontend/src/lib/csp.ts`): only the
+  app's own scripts run, and the page sends requests only to the app itself,
+  so a chart's remote data is not fetched. Images may still load from anywhere,
+  on purpose, because papers use them, so opening a document can fetch a remote
+  image (or a chart's image mark) and show that server it was opened. A setting
+  to block those could come later. The second line of defence, built
+  2026-12-25, is in Go: it checks the paths and addresses the page passes it,
+  so a script that did run in the page could not write, open or read files the
+  author did not choose, or open anything but `http` and `https` addresses
+  (`docs/superpowers/specs/2026-12-24-prompt-injection-safety-design.md`).
 - ~~Two document types: single-file, and a multi-part type living in a
   directory.~~ **Dropped 2026-08-06.** Halmos stays single-file. The research
   found the deciding question was not "one file or many" but what the preview
