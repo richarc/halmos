@@ -170,6 +170,11 @@ describe('sectionAt', () => {
     expect(sectionAt('## Use `<!--` marks <!-- x -->\n\nText.', 3)).toBe('Use `')
   })
 
+  it('leaves out a comment that removing another puts together', () => {
+    expect(sectionAt('# Shown <!<!-- x -->-- secret -->\n\nText.', 3)).toBe('Shown')
+    expect(sectionAt('# Shown <!<!-- x -->-- secret\n\nText.', 3)).toBe('Shown')
+  })
+
   it('leaves out what cannot be seen', () => {
     expect(sectionAt('# Sh\u{200b}own <!-- x -->\n\n<!--\n\n# Old\n\n-->\n\nText.', 9)).toBe('Shown')
   })

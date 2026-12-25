@@ -229,6 +229,23 @@ describe('EquationBuilder: choose a form', () => {
     expect(document.activeElement).toBe(w.box('equation-change'))
   })
 
+  it('lets the keyboard reach a drawing, to scroll it, and a click on it choose', async () => {
+    const w = await choosing()
+    const drawings = [...w.main.querySelectorAll<HTMLElement>('.equation-form .equation-drawing')]
+    for (const d of drawings) {
+      expect(d.tabIndex).toBe(0)
+      expect(d.getAttribute('aria-label')).toBe('Equation')
+    }
+    drawings[1].click()
+    flushSync()
+    expect(w.radios()[1].checked).toBe(true)
+    expect(document.activeElement).toBe(w.radios()[1])
+    // The radio is still described by the equation itself.
+    const described = w.q(`#${w.radios()[1].getAttribute('aria-describedby')}`)!
+    expect(described.querySelector('.katex')).toBeTruthy()
+    expect(described.hasAttribute('aria-label')).toBe(false)
+  })
+
   it('uses the form on Return, but not on the held Return that asked', async () => {
     const w = await choosing()
     const enter = (repeat: boolean) => {
@@ -383,6 +400,17 @@ describe('EquationBuilder: check and correct', () => {
     expect(w.box('equation-description').value).toBe('as  typed')
     expect(document.activeElement).toBe(w.box('equation-description'))
     expect(EquationService.Ask).toHaveBeenCalledTimes(4)
+  })
+
+  it('puts the correction back in an empty box, to be reworded', async () => {
+    const w = await checking()
+    answers(form('a-b'))
+    await w.update('make b negative')
+    w.editLatex('a-b+c')
+    await w.click('Back')
+    expect(w.latex()).toBe('a+b')
+    expect(w.box('equation-change').value).toBe('make b negative')
+    expect(w.button('Update')!.disabled).toBe(false)
   })
 
   it('goes back to the description when there was one form', async () => {
@@ -561,6 +589,22 @@ describe('EquationBuilder: waiting and failures', () => {
     expect(w.box('equation-description').value).toBe('the Nobody equation')
     expect(document.activeElement).toBe(w.box('equation-description'))
     expect(w.box('equation-description').getAttribute('aria-describedby')).toContain(w.alert()!.id)
+  })
+
+  it('keeps the equation, the hand edit and the correction when a correction finds nothing', async () => {
+    const w = await show()
+    answers(form('a'))
+    await w.describe()
+    w.editLatex('a+1')
+    EquationService.Ask.mockResolvedValueOnce(answer({ found: false, message: 'No such term.' }))
+    await w.update('add the Nobody term')
+    expect(w.alert()!.textContent).toContain('Anthropic could not write this equation:')
+    expect(w.alert()!.textContent).toContain('No such term.')
+    expect(w.latex()).toBe('a+1')
+    expect(w.notes()).toContain('Summary of a')
+    expect(w.box('equation-change').value).toBe('add the Nobody term')
+    expect(document.activeElement).toBe(w.box('equation-change'))
+    expect(w.button('Insert')!.disabled).toBe(false)
   })
 
   it("shows the model's words as plain text everywhere", async () => {

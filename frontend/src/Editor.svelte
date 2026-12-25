@@ -27,6 +27,8 @@
   } from './lib/crossrefCompletion'
   import type { CrossrefTarget } from './lib/crossrefs'
   import { equationOptionClass, equationSuggestion } from './lib/equationSuggestion'
+  import { takesEquation } from './lib/equationContext'
+  import { isWithinCode } from './lib/markdownCommands'
   import { citationHover, unknownKeyMarks, refreshCitationsEffect } from './lib/citationEditor'
   import { openSearchPanel, findNext, findPrevious } from '@codemirror/search'
 
@@ -639,14 +641,15 @@
 
   /**
    * Where a block from the menu goes: the end of the selection, as in
-   * insertBlockAtCursor. Null in code, frontmatter or maths.
+   * insertBlockAtCursor. Null in code, frontmatter or maths. It parses the
+   * whole document, so call it for a command and not while typing.
    */
   export function blockPosition(): number | null {
     const at = view.state.selection.main.to
     // As in enclosingChartBlock: a fence late in a long paper is not in the
     // tree until parsing is forced.
     forceParsing(view, at, 5000)
-    return referenceAllowed(view.state, at) ? at : null
+    return !isWithinCode(view.state, at) && takesEquation(currentText(), at) ? at : null
   }
 
   /**

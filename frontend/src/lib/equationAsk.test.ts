@@ -76,6 +76,13 @@ describe('askEquation', () => {
     ])
   })
 
+  it('draws a symbol itself, whatever else the answer holds', async () => {
+    const symbols = [{ symbol: 'E', meaning: 'energy', html: '<img src=x>' }]
+    const result = await askEquation(asking(answer({ forms: [{ ...form('E'), symbols }] })), REQUEST, live)
+    if (result.kind !== 'forms') throw new Error(result.kind)
+    expect(result.forms[0].symbols[0].html).toContain('class="katex"')
+  })
+
   it('asks once more, with the first form and its error, when none passes', async () => {
     const ask = asking(
       answer({ forms: [form(BAD), form(WORSE)] }),
@@ -106,6 +113,27 @@ describe('askEquation', () => {
     const ask = vi.fn(async () => {
       wanted = false
       return answer({ forms: [form(BAD)] })
+    })
+    expect(await askEquation(ask, REQUEST, () => wanted)).toEqual({ kind: 'failed', code: 'cancelled' })
+    expect(ask).toHaveBeenCalledTimes(1)
+  })
+
+  it('is cancelled during the retry, after two requests', async () => {
+    let wanted = true
+    const ask = asking(answer({ forms: [form(BAD)] }))
+    ask.mockImplementationOnce(async () => {
+      wanted = false
+      return answer()
+    })
+    expect(await askEquation(ask, REQUEST, () => wanted)).toEqual({ kind: 'failed', code: 'cancelled' })
+    expect(ask).toHaveBeenCalledTimes(2)
+  })
+
+  it('is cancelled, not busy, when the request is rejected after a cancel', async () => {
+    let wanted = true
+    const ask = vi.fn(() => {
+      wanted = false
+      return Promise.reject(new Error('lost'))
     })
     expect(await askEquation(ask, REQUEST, () => wanted)).toEqual({ kind: 'failed', code: 'cancelled' })
     expect(ask).toHaveBeenCalledTimes(1)

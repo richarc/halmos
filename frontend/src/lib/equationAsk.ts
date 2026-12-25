@@ -57,7 +57,7 @@ export async function askEquation(
         html: checked.html,
         summary,
         changed,
-        symbols: (symbols ?? []).map((s) => ({ html: checkSymbol(s.symbol), ...s })),
+        symbols: (symbols ?? []).map((s) => ({ ...s, html: checkSymbol(s.symbol) })),
       })
     }
     if (forms.length) {

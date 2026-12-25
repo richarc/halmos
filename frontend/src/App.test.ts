@@ -5678,6 +5678,48 @@ describe('insert equation', () => {
       expect(open(target)).toEqual(['Insert Equation', 'Discard equation'])
     })
 
+    it.each([
+      ['Keep Editing', true],
+      ['Discard', false],
+    ])('waits for a dialog that is up, then asks for the key: %s', async (choice, asks) => {
+      const target = await startOpen()
+      await show(target)
+      let read = () => {}
+      EquationService.Ask.mockImplementationOnce(async () => answer({ code: 'refused', forms: [] }))
+      AIKeyService.State.mockImplementationOnce(
+        () => new Promise((resolve) => (read = () => resolve({ ...go, problem: 'refused' }))),
+      )
+      fill(target.querySelector<HTMLTextAreaElement>('#equation-change')!, 'flip the sign')
+      await press(target, 'Update')
+      await send('close:confirm', 'quit')
+      read()
+      await settled()
+      await press(dialog(target, 'Discard equation'), choice)
+      expect(open(target)).toEqual(asks ? ['Insert Equation', 'AI mode'] : [])
+      if (asks) expect(keyDialog(target).textContent).toContain(REFUSED)
+    })
+
+    it('does not ask for the key again when a new one was saved meanwhile', async () => {
+      const target = await startOpen()
+      let refuse = () => {}
+      EquationService.Ask.mockImplementationOnce(
+        () => new Promise((resolve) => (refuse = () => resolve(answer({ code: 'refused', forms: [] })))),
+      )
+      await show(target)
+      AIKeyService.RemoveKey.mockImplementationOnce(async () => {
+        go = { ...go, provider: '', hasKey: false }
+        return ''
+      })
+      await send('menu:ai-mode')
+      await press(target, 'Remove Key')
+      await send('menu:ai-mode')
+      refuse()
+      await settled()
+      await saveKey(target)
+      await press(target, 'Done')
+      expect(open(target)).toEqual(['Insert Equation'])
+    })
+
     // The menu's key dialog says what the app does with a key.
     it.each([
       [[], 'When you ask for an equation'],
@@ -5768,6 +5810,37 @@ describe('insert equation', () => {
       expect(dialog(target, 'Insert Equation').textContent).not.toContain(CHANGED)
       await press(target, 'Insert')
       expect(EquationService.Inserted).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['Save As', '/tmp/new.md', 'new.ai.json', async () => {
+        DocumentService.SaveAs.mockResolvedValueOnce('/tmp/new.md')
+        await send('menu:save-as')
+      }],
+      ['a rename', '/tmp/moved.md', 'moved.ai.json', () => send('document:moved', { from: '/tmp/paper.md', to: '/tmp/moved.md' })],
+    ])('goes in after %s while the window is open, naming the new record', async (_what, _to, record, rename) => {
+      const target = await startOpen()
+      await show(target)
+      expect(target.textContent).toContain('Halmos records this in paper.ai.json')
+      await rename()
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(target.textContent).toContain(`Halmos records this in ${record}`)
+      await press(target, 'Insert')
+      expect(open(target)).toEqual([])
+      expect(text(target)).toContain(HEAT)
+      expect(EquationService.Inserted).toHaveBeenCalledTimes(1)
+    })
+
+    it('writes nothing into a clean document reloaded from disk', async () => {
+      const target = await startOpen()
+      await show(target)
+      const changed = DOC + 'More.\n'
+      await send('document:changed', { path: '/tmp/paper.md', version: 'v2', content: changed })
+      expect(text(target)).toBe(changed)
+      await press(target, 'Insert')
+      expect(text(target)).toBe(changed)
+      expect(EquationService.Inserted).not.toHaveBeenCalled()
+      expect(dialog(target, 'Insert Equation').textContent).toContain(CHANGED)
     })
 
     it('opens without the message of the time before', async () => {
@@ -5892,6 +5965,35 @@ describe('insert equation', () => {
       expect(open(target)).toEqual(['Unsaved changes'])
       expect(building()).toEqual([false])
       expect(DocumentService.Quit).not.toHaveBeenCalled()
+    })
+
+    // The equation arrives behind the unsaved-changes dialog.
+    it.each([
+      ['Save', 'quit', []],
+      ["Don't Save", 'quit', ['Unsaved changes']],
+      ["Don't Save", 'close', ['Unsaved changes']],
+    ])('%s on %s asks about an equation that has arrived since', async (choice, how, after) => {
+      const target = await start()
+      view(target).dispatch({ changes: { from: 0, insert: 'x' } })
+      flushSync()
+      await send('menu:insert-equation')
+      let give = () => {}
+      EquationService.Ask.mockImplementationOnce(() => new Promise((resolve) => (give = () => resolve(answer()))))
+      await show(target)
+      await send('close:confirm', how)
+      expect(open(target)).toEqual(['Insert Equation', 'Unsaved changes'])
+      give()
+      await settled()
+      await press(dialog(target, 'Unsaved changes'), choice)
+      expect(open(target)).toEqual(['Insert Equation', 'Discard equation'])
+      const gone = how === 'quit' ? DocumentService.Quit : DocumentService.CloseWindow
+      expect(gone).not.toHaveBeenCalled()
+
+      // The unsaved changes are still unsaved until the author says otherwise.
+      await press(dialog(target, 'Discard equation'), 'Discard')
+      expect(open(target)).toEqual(after)
+      if (after.length) await press(dialog(target, 'Unsaved changes'), choice)
+      await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1))
     })
 
     it('Discard closes the key dialog over the window too', async () => {

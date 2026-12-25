@@ -8,6 +8,7 @@ import type Token from 'markdown-it/lib/token.mjs'
 import { equationPlugin } from './equations'
 import { parseFrontmatter } from './frontmatter'
 import { createMarkdownParser } from './markdownParser'
+import { mathRangesIn } from './spellcheck'
 import { tableCaptionPlugin } from './tableCaptions'
 
 // The two rules that change what is a paragraph: a table's caption line, and
@@ -168,10 +169,52 @@ export function sectionAt(markdown: string, line: number): string {
     if (type !== 'heading_open' || level !== 0 || !map || map[0] > parsed.line) continue
     const start = parsed.starts[map[0]]
     if (comments.some(([from, to]) => start >= from && start < to)) continue
-    // Parsed again without its comments: a <!-- written as code stays.
-    section = md.parse(uncommented(parsed, comments, map), {})[1]?.content.trim() ?? ''
+    // Parsed again without its comments: a <!-- written as code stays. Until
+    // nothing changes, as in stripHidden.
+    let heading = uncommented(parsed, comments, map)
+    for (let previous = ''; previous !== heading; ) {
+      previous = heading
+      const again = parse(heading, 1)
+      heading = uncommented(again, commentRanges(again), [0, again.starts.length])
+    }
+    section = md.parse(heading, {})[1]?.content.trim() ?? ''
   }
   return section
+}
+
+/** The source of a $$ block that ends, with any label. */
+const CLOSED_BLOCK = /\$\$[\s\S]*\$\$\s*(?:\{#eq:[^}]*\})?\s*$/
+
+/**
+ * Whether an equation may go in at the offset: not in the frontmatter, nor in
+ * maths, though just before and just after maths is fine. Code is left to the
+ * editor's own parse (isWithinCode).
+ */
+export function takesEquation(text: string, at: number): boolean {
+  const above = text.slice(0, at).split('\n')
+  const { line, tokens } = parse(text, above.length)
+  if (line < 0) return false
+  // The body's lines as they are: the parsed ones have lost characters.
+  const lines = text.split('\n').slice(above.length - 1 - line)
+  const source = (from: number, to: number) => lines.slice(from, to).join('\n')
+  const before = above.at(-1)!
+
+  // The innermost block the line is in.
+  let block: Token | undefined
+  for (const token of tokens) {
+    const { map } = token
+    if (!map || map[0] > line || map[1] <= line) continue
+    if (!block?.map || map[1] - map[0] <= block.map[1] - block.map[0]) block = token
+  }
+  if (!block?.map) return true
+  const [first, end] = block.map
+  if (block.type === 'math_block') {
+    if (line === first && before.trim() === '') return true
+    const after = lines[line].slice(before.length)
+    return line === end - 1 && after.trim() === '' && CLOSED_BLOCK.test(source(first, end))
+  }
+  const offset = source(first, line).length + (line > first ? 1 : 0) + before.length
+  return mathRangesIn(source(first, end)).every(({ from, to }) => offset <= from || offset >= to)
 }
 
 /** Whether the line is a lone `$$` that opens an equation rather than closing one. */

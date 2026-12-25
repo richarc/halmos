@@ -142,6 +142,13 @@
     })
   }
 
+  // A label passes on no click from inside a tab stop.
+  function pickForm(i: number) {
+    const radio = document.getElementById(`equation-form-${i}`)
+    radio?.click()
+    radio?.focus({ preventScroll: true })
+  }
+
   function useForm() {
     if (waiting || !offered) return
     failure = null
@@ -169,8 +176,11 @@
   function back() {
     failure = null
     const from = step
-    if (versions.length) versions = versions.slice(0, -1)
-    else offered = null
+    if (current) {
+      // The correction that made it, to be reworded.
+      if (change.trim() === '') change = current.corrections.at(-1) ?? change
+      versions = versions.slice(0, -1)
+    } else offered = null
     // Within a step the button keeps the focus, for going back again.
     if (step !== from) void focusOn(stepField())
     toTop()
@@ -336,7 +346,17 @@
               onchange={() => (selected = i)}
               onkeydown={(e) => onReturn(e, useForm)}
             />
-            <span id={`equation-form-drawing-${i}`} class="equation-drawing" {@attach fitted(form.html)}>{@html form.html}</span>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events (the tab stop is for scrolling, as in the last step; the radio is the key's way to choose) -->
+            <span
+              class="equation-drawing"
+              role="group"
+              aria-label="Equation"
+              tabindex="0"
+              onclick={() => pickForm(i)}
+              {@attach fitted(form.html)}
+            >
+              <span id={`equation-form-drawing-${i}`}>{@html form.html}</span>
+            </span>
             <span id={`equation-form-summary-${i}`} class="equation-form-summary">{form.summary}</span>
           </label>
         {/each}

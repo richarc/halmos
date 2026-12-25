@@ -39,6 +39,7 @@ interface EditorApi {
   find(cmd: 'open' | 'replace' | 'next' | 'previous'): boolean
   refreshCitations(): void
   openCrossrefList(): boolean
+  blockPosition(): number | null
   applyReference(target: CrossrefTarget, from: number, to: number, eqName?: string): string
 }
 
@@ -1065,6 +1066,53 @@ describe('Editor cross-references', () => {
     expect(onpickcrossref).toHaveBeenCalledWith(expect.objectContaining({ kind: 'fig', number: 1 }), 4, 9)
     cleanup()
   })
+})
+
+describe('Editor.blockPosition', () => {
+  /** Whether a block may go where ¦ is. */
+  function allowed(marked: string): boolean {
+    const at = marked.indexOf('¦')
+    const { editor, cleanup } = mountEditor()
+    editor.setContent(marked.replace('¦', ''))
+    editor.runCommand((v) => (v.dispatch({ selection: { anchor: at } }), true))
+    const place = editor.blockPosition()
+    cleanup()
+    if (place !== null) expect(place).toBe(at)
+    return place !== null
+  }
+
+  it.each([
+    ['before inline maths at the start of a line', 'One.\n\n¦$T$ is the temperature'],
+    ['before inline maths on a later line', 'One\n¦$T$ is the temperature'],
+    ['before inline maths within a line', 'Here ¦$T$ is the temperature'],
+    ['after inline maths', '$T$¦ is the temperature'],
+    ['before inline code', '¦`x` is code'],
+    ['before inline code within a line', 'Here ¦`x` is code'],
+    ['before a fence', 'One.\n\n¦```python\nx\n```\n'],
+    ['before a $$ block', 'One.\n\n¦$$\na\n$$\n'],
+    ['just after a $$ block', '$$\na\n$$¦\n\nText'],
+    ['just after a $$ block with a blank line in it', '$$\na\n\nb\n$$¦\nText with $T$.'],
+    ['just after a labelled $$ block', '$$\na\n$$ {#eq:a}¦\n'],
+    ['just after a one-line $$ block', '$$ a $$¦\n'],
+    ['in the text under a $$ block with a blank line in it', '$$\na\n\nb\n$$\nText¦ with $T$.'],
+    ['under the frontmatter', '---\ntitle: T\n---\n¦$T$ is'],
+  ])('allows %s', (_where, marked) => expect(allowed(marked)).toBe(true))
+
+  it.each([
+    ['inside inline maths', '$¦T$ is the temperature'],
+    ['inside inline maths in a table', '| a |\n|---|\n| $x¦ + y$ |\n'],
+    ['inside inline code', '`x¦y` is code'],
+    ['in a fence', '```\n¦x\n```\n'],
+    ['at the closing fence', '```\nx\n¦```\n'],
+    ['after the $$ that opens a block', '$$¦\na\n\nb\n$$\n'],
+    ['at the first line of a $$ block', '$$\n¦a\n\nb\n$$\n'],
+    ['at a blank line in a $$ block', '$$\na\n¦\nb\n$$\n'],
+    ['after a blank line in a $$ block', '$$\na\n\n¦b\n$$\n'],
+    ['before the $$ that closes a block', '$$\na\n\nb\n¦$$\n'],
+    ['between a block and its label', '$$\na\n$$¦ {#eq:a}\n'],
+    ['in a $$ block that is not closed', '$$\na\n\nb¦'],
+    ['in the frontmatter', '---\ntitle¦: T\n---\n'],
+  ])('refuses %s', (_where, marked) => expect(allowed(marked)).toBe(false))
 })
 
 describe('Editor equation suggestion', () => {

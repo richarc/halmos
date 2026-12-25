@@ -787,6 +787,7 @@
       aiDialog = { ...saved, provider, problem: aiState.problem }
       return
     }
+    equationNeedsKey = false
     if (saved.from === 'equation') {
       aiDialog = null
       if (saved.opens) showEquationWindow(saved.opens)
@@ -1118,13 +1119,18 @@
   }
 
   // The key is missing or was refused, and the window waits under the dialog.
+  // While another dialog is up the key dialog waits too, until that one closes.
+  let equationNeedsKey = $state(false)
   async function equationKeyRefused() {
     const asking = equation
     await refreshAIState()
-    // Closed, or something else asks: the next request comes back here.
-    if (!asking || equation !== asking || aiDialog || otherDialogOpen) return
-    askEquationKey(null)
+    if (asking && equation === asking) equationNeedsKey = true
   }
+  $effect(() => {
+    if (!equationNeedsKey || aiDialog || otherDialogOpen) return
+    equationNeedsKey = false
+    untrack(() => askEquationKey(null))
+  })
 
   function insertEquation(result: EquationResult) {
     if (!equation) return
@@ -1144,6 +1150,7 @@
     equation = null
     equationShown = false
     equationProblem = ''
+    equationNeedsKey = false
   }
 
   // The window can have opened from the key dialog, which has gone, so the
@@ -2349,6 +2356,8 @@
   }
 
   async function confirmDiscard() {
+    // Before the changes are given up: Keep Editing must keep them unsaved.
+    if (askAboutBuilderFirst()) return
     savedContent = content // treat current text as accepted; clears dirty
     disk.gone = false
     await DocumentService.SetDirty(false)
@@ -2358,7 +2367,17 @@
     finishPending()
   }
 
+  // An equation asked for before a close or quit can arrive behind the
+  // unsaved-changes dialog. It is asked about before the close goes on.
+  function askAboutBuilderFirst(): boolean {
+    if (!builderHasWork || (pendingAction !== 'quit' && pendingAction !== 'close')) return false
+    builderClose = pendingAction
+    pendingAction = null
+    return true
+  }
+
   function finishPending() {
+    if (askAboutBuilderFirst()) return
     const action = pendingAction
     const recentPath = pendingRecentPath
     pendingAction = null
