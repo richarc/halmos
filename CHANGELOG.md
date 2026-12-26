@@ -60,6 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- After New or Open with unsaved changes, choosing Don't Save and then
+  cancelling the next step no longer marks the changes as saved. They stay
+  unsaved, with their recovery draft, until another document takes their
+  place.
 - Security: updated DOMPurify (used by Mermaid diagrams) to 3.5.1, for
   published advisories.
 - Security: updated es-toolkit (used by Mermaid diagrams) to 1.54.0, for a

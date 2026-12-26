@@ -18,6 +18,9 @@ export interface DraftKeeper {
       forget the old document's dirty state, so the swap is not mistaken
       for a save. */
   reset(): void
+  /** As reset, for a document whose changes the author has given up: its
+      draft goes too. */
+  giveUp(docPath: string): void
   /** Resolves once every queued write and discard has finished. Awaited
       before quitting, so a Save-then-quit does not leave a draft behind. */
   settle(): Promise<void>
@@ -65,6 +68,10 @@ export function createDraftKeeper(sink: DraftSink, wait: number): DraftKeeper {
       scheduleWrite.cancel()
       wasDirty = false
       dirtyPath = ''
+    },
+    giveUp(docPath) {
+      this.reset()
+      enqueue(() => sink.discard(docPath))
     },
     // Returns the queue as captured at call time; anything enqueued after
     // this call is not awaited. That is safe only because the clean
