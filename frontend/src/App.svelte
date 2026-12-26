@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { onMount, untrack, flushSync } from 'svelte'
+  import { onMount, tick, untrack, flushSync } from 'svelte'
   import { Browser } from '@wailsio/runtime'
-  import { AIKeyService, DocumentService, DemoService, PortalService, CommandService, StyleService, SettingsService, UpdateService } from '../bindings/hermes'
+  import { AIKeyService, DocumentService, DemoService, EquationService, PortalService, CommandService, StyleService, SettingsService, UpdateService } from '../bindings/hermes'
   import type {
     Settings, Draft, UpdateResult, WelcomeInfo, AccountInfo, PortalError, ConvertRequest, ResolvedStyle, TutorialResult,
     ArticleState, PublishedRecord, PublishResult, PublishTarget, AIState,
@@ -86,6 +86,9 @@
   import { foldAllCodeBlocks } from './lib/foldCommands'
   import ChartBuilder from './ChartBuilder.svelte'
   import TableBuilder from './TableBuilder.svelte'
+  import EquationBuilder, { type EquationResult } from './EquationBuilder.svelte'
+  import { equationPlace, insertionLine, precedingParagraph, readsAsInline, sectionAt, type EquationPlace } from './lib/equationContext'
+  import { planEquationInsert, planInlineInsert } from './lib/equationInsert'
   import AIKeyDialog from './AIKeyDialog.svelte'
   import AIDefaultDialog from './AIDefaultDialog.svelte'
   import AIModeDialog from './AIModeDialog.svelte'
@@ -582,10 +585,10 @@
   })
 
   async function insertCitation() {
-    // Same reasoning as the chartOpen guards below: the chart builder modal
+    // Same reasoning as the builderOpen guards below: a builder's modal
     // does not block the keyboard, so this must refuse to touch the document
     // while it's open rather than trust that focus alone kept it out.
-    if (chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     try {
       const picked = await DocumentService.PickCitations()
       if (picked) {
@@ -620,7 +623,7 @@
   // Insert → Cross-reference…: the editor's list at the cursor, every kind in
   // it. Refused while anything modal is up, as insertCitation is.
   function insertCrossref() {
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen || pendingAction || equationAsk) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen || pendingAction || equationAsk) return
     if (!crossrefTargets.some(pickable)) {
       toast("There's nothing to refer to yet. Give a figure or table a caption, or add a display equation.")
       return
@@ -646,7 +649,7 @@
   // A target without a label was chosen: a figure or table is labelled from
   // its caption straight away; an equation needs a name first.
   function pickCrossref(target: CrossrefTarget, from: number, to: number) {
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen || pendingAction || equationAsk) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen || pendingAction || equationAsk) return
     if (target.kind === 'eq') {
       equationError = null
       equationAsk = { target, from, to, typed: editor.textInRange(from, to) }
@@ -692,10 +695,12 @@
   // AI mode in the builders, with the user's own provider key: the button
   // beside a builder's title, the key dialog, the question about the default
   // and the app menu's AI Mode…. Go keeps the key (aikeyservice.go); this
-  // knows only whether there is one, and whose. Until State() answers, or in
-  // a build without AI mode, there is nothing to see.
+  // knows only whether there is one, and whose. Until State() answers, or
+  // when AI mode is not available, there is nothing to see.
   type AIDialog =
     | { kind: 'key'; from: 'builder' | 'menu'; provider: AIProvider; problem: string }
+    // `opens` is the window to open once there is a key; null over an open one.
+    | { kind: 'key'; from: 'equation'; provider: AIProvider; problem: string; opens: EquationWanted | null }
     | { kind: 'default' }
     | { kind: 'mode'; problem: string }
   let aiState = $state.raw<AIState>({ available: false, builders: [], provider: '', hasKey: false, problem: '' })
@@ -706,7 +711,11 @@
 
   function setAIState(next: AIState) {
     aiState = next
-    if (next.hasKey) return
+    aiReadFailed = false
+    if (next.hasKey) {
+      equationProvider = next.provider as AIProvider
+      return
+    }
     aiOn = false
     if (aiDialog?.kind === 'mode') aiDialog = null
   }
@@ -731,6 +740,8 @@
   // Read at launch and after every save, cancel and removal. The latest read
   // wins; one that fails changes nothing. True when its answer was used.
   let aiReads = 0
+  // Whether the latest read failed, so that aiState may be out of date.
+  let aiReadFailed = false
   async function refreshAIState(): Promise<boolean> {
     const read = ++aiReads
     try {
@@ -739,6 +750,7 @@
       setAIState(next)
     } catch (err) {
       console.warn('AIKeyService.State:', err)
+      if (read === aiReads) aiReadFailed = true
       return false
     }
     aiStateRead = true
@@ -770,13 +782,19 @@
     const saved = aiDialog
     if (saved?.kind !== 'key') return
     aiAwaitsDefault = false
+    if (equation) equationKeySaved = true
     const read = await refreshAIState()
     // Closed while the state was read, by Discard or with the document.
     if (aiDialog !== saved) return
     // Go has said the key is saved, so without an answer it counts as stored.
     if (!read) setAIState({ ...aiState, provider, hasKey: true, problem: '' })
     if (aiState.problem) {
-      aiDialog = { kind: 'key', from: saved.from, provider, problem: aiState.problem }
+      aiDialog = { ...saved, provider, problem: aiState.problem }
+      return
+    }
+    if (saved.from === 'equation') {
+      aiDialog = null
+      if (saved.opens) showEquationWindow(saved.opens)
       return
     }
     const ask = aiState.hasKey && aiMode === 'unasked' && aiBuilders.length > 0
@@ -848,6 +866,14 @@
   }
 
   let chartOpen = $state(false)
+  let tableOpen = $state(false)
+  // The Insert Equation window: the text it was opened on and where in it the
+  // equation goes, both checked again before anything is written.
+  let equation = $state.raw<{ text: string; place: EquationPlace; context: string; section: string } | null>(null)
+  const equationOpen = $derived(equation !== null)
+  // The one list of the builders, for every guard that keeps the document still
+  // while one is up.
+  const builderOpen = $derived(chartOpen || tableOpen || equationOpen)
   let chartInitial: BuilderState | null = $state(null)
   let chartTarget: { from: number; to: number; info: string } | null = null
 
@@ -857,8 +883,8 @@
     // mount, so reassigning chartInitial here would be ignored — but
     // chartTarget WOULD update, turning a pending insert into a replace of
     // whatever block the cursor happens to be in.
-    if (chartOpen) return
-    if (tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (builderOpen) return
+    if (newOpen || styleFinderOpen || tutorialOpen) return
     // Same guard as applyFormat: menu items fire regardless of focus, so
     // without it this would act on the hidden document behind the welcome pane.
     if (showWelcome) return
@@ -937,15 +963,20 @@
     editor.runCommand(foldAllCodeBlocks)
   }
 
+  // The equation window holds nothing to lose until it has shown an equation.
+  let equationShown = $state(false)
+  const builderHasWork = $derived(chartOpen || tableOpen || equationShown)
+
   // Go is told, so a close or quit asks first while a builder holds work
   // that is not yet in the document.
   $effect(() => {
-    void DocumentService.SetBuilderOpen(chartOpen || tableOpen)
+    void DocumentService.SetBuilderOpen(builderHasWork)
   })
 
   // A close or quit that arrived while a builder was open, waiting on the
   // "Discard the chart?" dialog.
   let builderClose: 'close' | 'quit' | null = $state(null)
+  const builderWord = $derived(chartOpen ? 'chart' : equationOpen ? 'equation' : 'table')
 
   function discardBuilderAndContinue() {
     const intent = builderClose
@@ -954,6 +985,7 @@
     closeAIDialog()
     closeChartBuilder()
     closeTableBuilder()
+    closeEquation()
     pendingAction = intent
     if (!dirty) finishPending()
   }
@@ -964,7 +996,6 @@
     chartTarget = null
   }
 
-  let tableOpen = $state(false)
   let tableInitial: PipeTable | null = $state(null)
   let tableTarget: { from: number; to: number } | null = null
   // The exact text captured at the target range when the builder opened.
@@ -980,7 +1011,7 @@
 
   // Mirrors openChartBuilder guard for guard; see the comments there.
   function openTableBuilder() {
-    if (tableOpen || chartOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (showWelcome) return
     if (pendingAction || aiDialog) return
 
@@ -1043,13 +1074,142 @@
     closeTableBuilder()
   }
 
+  // Insert → Equation…, with the user's own provider key.
+  let equationProblem = $state('')
+  // The last provider there was a key for: the window still names it while
+  // the key is missing.
+  let equationProvider = $state<AIProvider>('anthropic')
+  const recordName = $derived(path ? path.split('/').pop()!.replace(/\.[^.]*$/, '') + '.ai.json' : '')
+
+  // Counts the documents opened, so that a window asked for in one does not
+  // open in the next. A rename or Save As is the same document.
+  let documentsOpened = 0
+  /** `typed` is a $$ for the equation to replace. */
+  type EquationWanted = { typed: { from: number; to: number } | null; doc: number }
+
+  /** Where the equation would go, or null, and a toast if the cursor is why. */
+  function placeWanted({ typed, doc }: EquationWanted): EquationPlace | null {
+    if (doc !== documentsOpened || showWelcome || dialogOpen) return null
+    if (typed && editor.textInRange(typed.from, typed.to) !== '$$') return null
+    const at = typed ? typed.from : editor.blockPosition()
+    const text = editor.currentText()
+    const place = at === null ? null : equationPlace(text, at, typed?.to)
+    if (!place) {
+      toast('Put the cursor in the text to insert an equation.')
+      return null
+    }
+    // Most LaTeX starts with a backslash, and a $ before it would pair with the
+    // equation's own. Said now, as each request costs the author money.
+    if (place.inline && !readsAsInline(text, place, '\\alpha')) {
+      toast('Another $ in this paragraph would break the equation. Write it as \\$ first.')
+      return null
+    }
+    return place
+  }
+
+  async function openEquation(typed: { from: number; to: number } | null) {
+    if (showWelcome || dialogOpen) return
+    const wanted: EquationWanted = { typed, doc: documentsOpened }
+    // Read afresh, as a key can have been refused since. If that fails, the
+    // state is what it was.
+    await refreshAIState()
+    if (!aiState.available || !placeWanted(wanted)) return
+    if (aiState.hasKey && !aiState.problem) showEquationWindow(wanted)
+    else askEquationKey(wanted, aiState.problem)
+  }
+
+  function askEquationKey(opens: EquationWanted | null, problem: string) {
+    aiDialog = { kind: 'key', from: 'equation', provider: equationProvider, problem, opens }
+  }
+
+  function showEquationWindow(wanted: EquationWanted) {
+    const place = placeWanted(wanted)
+    if (!place) return
+    const { from, to, inline } = place
+    const text = editor.currentText()
+    // What is read around it is without the typed $$.
+    const around = text.slice(0, from) + text.slice(to)
+    const line = inline ? around.slice(0, from).split('\n').length : insertionLine(around, from)
+    equation = { text, place, context: precedingParagraph(around, line, inline), section: sectionAt(around, line) }
+  }
+
+  // The key is missing or was refused, and the window waits under the dialog.
+  // While another dialog is up the key dialog waits too, until that one closes.
+  // By then a new key may be stored, and the refusal was of the one before: no
+  // dialog opens, and the window is told, so that it says to try again. When the
+  // state could not be read, the refusal is taken at its word.
+  let equationRefusal = $state.raw<((keyReplaced: boolean) => void) | null>(null)
+  // Whether a key was saved over the window since the last refusal, and has not
+  // worked yet. Its refusal is then no typing mistake: the check accepted it.
+  let equationKeySaved = false
+  async function equationKeyRefused(): Promise<boolean> {
+    const asking = equation
+    await refreshAIState()
+    if (!asking || equation !== asking) return false
+    return new Promise((resolve) => (equationRefusal = resolve))
+  }
+  $effect(() => {
+    if (!equationRefusal || aiDialog || otherDialogOpen || leaving) return
+    const answer = equationRefusal
+    equationRefusal = null
+    const keyReplaced = untrack(() => !aiReadFailed && aiState.hasKey && !aiState.problem)
+    if (!keyReplaced) {
+      const restricted = equationKeySaved && untrack(() => aiState.problem) === 'refused'
+      equationKeySaved = false
+      untrack(() => askEquationKey(null, restricted ? 'restricted' : aiState.problem))
+    }
+    answer(keyReplaced)
+  })
+
+  function sayRecordFailed(record: string) {
+    toast(`The equation was inserted, but Halmos could not write ${record}.`)
+  }
+
+  function insertEquation(result: EquationResult) {
+    if (!equation) return
+    const { text, place, section } = equation
+    if (editor.currentText() !== text) {
+      equationProblem = 'The document changed while this window was open. Copy the LaTeX and insert it by hand.'
+      return
+    }
+    if (place.inline && !readsAsInline(text, place, result.latex)) {
+      equationProblem = 'Something else in this paragraph, such as a $ sign, would break this equation. Copy the LaTeX and insert it by hand.'
+      return
+    }
+    const plan = place.inline ? planInlineInsert : planEquationInsert
+    editor.insertEquation(plan(text, place.from, place.to, result.latex))
+    const { description, corrections, context, by } = result
+    const inserted = { ...by, description, corrections, context, latexGiven: result.given, latexInserted: result.latex, section }
+    const record = recordName || 'the AI-use record'
+    EquationService.Inserted(inserted).catch((err) => {
+      console.warn('EquationService.Inserted:', err)
+      sayRecordFailed(record)
+    })
+    leaveEquation()
+  }
+
+  function closeEquation() {
+    equation = null
+    equationShown = false
+    equationProblem = ''
+    equationRefusal = null
+    equationKeySaved = false
+  }
+
+  // The window can have opened from the key dialog, which has gone, so the
+  // browser may have nowhere to put the focus back.
+  function leaveEquation() {
+    closeEquation()
+    void tick().then(() => editor.focus())
+  }
+
   function applyFormat(name: string) {
     // Menu accelerators fire regardless of focus, so a guard is required:
     // without it, Cmd-B on the welcome screen would edit a hidden document —
     // and, for the same reason, Cmd-B while the chart builder modal is open
     // would edit the document behind it.
     // Find a Style… too: its search field holds the focus, not the editor.
-    if (showWelcome || chartOpen || tableOpen || styleFinderOpen) return
+    if (showWelcome || builderOpen || styleFinderOpen) return
     const cmd = FORMAT_COMMANDS[name]
     if (cmd) editor.runCommand(cmd)
   }
@@ -1057,7 +1217,7 @@
   // Edit → Find (#18). Same guard as applyFormat: the accelerators fire on
   // the welcome screen and over the builders too.
   function applyFind(cmd: string) {
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (cmd === 'open' || cmd === 'replace' || cmd === 'next' || cmd === 'previous') editor.find(cmd)
   }
 
@@ -1072,7 +1232,7 @@
     // Same guard as applyFormat: menu accelerators fire regardless of focus,
     // so without it a chord on the welcome screen — or with the chart
     // builder open — would act on a hidden document.
-    if (showWelcome || chartOpen || tableOpen) return
+    if (showWelcome || builderOpen) return
     const cmd = FOLD_COMMANDS[name]
     if (cmd) editor.runCommand(cmd)
   }
@@ -1082,7 +1242,7 @@
     // focus, so without it this would write into the hidden document behind
     // the welcome pane — or into the one behind the chart builder, which
     // cannot intercept an event arriving through Go's bus.
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     editor.insertCodeBlockAtCursor(language)
   }
 
@@ -1099,7 +1259,7 @@
   }
 
   async function exportHTML() {
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     const docPath = path ?? ''
     try {
       const target = await DocumentService.ChooseHTMLExportPath(docPath)
@@ -1107,7 +1267,7 @@
       // The panel is not modal to the webview: the document may have
       // changed, and a page built from the new one would be saved under the
       // old one's name with its images resolved against the wrong folder.
-      const moved = () => (path ?? '') !== docPath || showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen
+      const moved = () => (path ?? '') !== docPath || showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen
       if (moved()) {
         toast('Export cancelled: the document changed')
         return
@@ -1140,7 +1300,7 @@
   // the document caused is counted against the person's limits. The first export on
   // a Mac that is not connected asks to connect, then carries on.
   async function exportPandoc(format: ExportFormat) {
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     const acct = await PortalService.Account()
     if (!acct.signedIn) {
       if (acct.error) {
@@ -1157,7 +1317,7 @@
   const formatName = (format: ExportFormat) => (format === 'docx' ? 'Word' : 'LaTeX')
 
   async function runExport(format: ExportFormat) {
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     const docPath = path ?? ''
     const source = content
     try {
@@ -1167,7 +1327,7 @@
       // Unlike the HTML page, the request is built from the text, matched
       // against what the preview drew, so an edit made meanwhile cancels too.
       const moved = () =>
-        (path ?? '') !== docPath || content !== source || showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen
+        (path ?? '') !== docPath || content !== source || showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen
       if (moved()) {
         toast('Export cancelled: the document changed')
         return
@@ -1356,7 +1516,7 @@
   const publishRemoteImages = remoteImageCache((url) => PortalService.ReadRemoteImage(url))
   let unpublishAsk = $state<{ id: string; title: string } | null>(null)
 
-  const publishBlocked = () => showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen
+  const publishBlocked = () => showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen
 
   // A second Publish… while the dialog is open brings it forward: starting
   // again would rebuild under the author and could race a send in flight.
@@ -1660,7 +1820,7 @@
   async function applyCitationStyle(choice: string) {
     // Same guard as applyFormat: the menu fires over the welcome pane and
     // over the builders and the New dialog.
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (choice === 'find') {
       styleFinderOpen = true
       return
@@ -1668,7 +1828,7 @@
     if (!STYLE_IDS.includes(choice)) {
       const installed = (await StyleService.Installed().catch(() => null)) ?? []
       if (!installed.some((st) => st.id === choice)) return
-      if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+      if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     }
     writeCitationStyle(choice)
   }
@@ -1686,14 +1846,14 @@
     // document the style was chosen for.
     if (!styleFinderOpen) return
     styleFinderOpen = false
-    if (showWelcome || chartOpen || tableOpen || newOpen) return
+    if (showWelcome || builderOpen || newOpen) return
     writeCitationStyle(id)
   }
 
   // Find a Style… → Choose a file…, for a style not in the repository.
   async function chooseStyleFile() {
     styleFinderOpen = false
-    if (showWelcome || chartOpen || tableOpen || newOpen) return
+    if (showWelcome || builderOpen || newOpen) return
     if (path === null) {
       toast('Save the document before choosing a style file')
       return
@@ -1708,7 +1868,7 @@
     }
     if (!chosen) return
     // The panel is not modal to the webview: the document may have changed.
-    if (path !== docPath || showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (path !== docPath || showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     writeCitationStyle(bibliographyReference(chosen, docPath))
   }
 
@@ -1725,12 +1885,12 @@
   let acknowledgementsOpen = $state(false)
 
   function requestAcknowledgements() {
-    if (chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     acknowledgementsOpen = true
   }
 
   function requestTutorial() {
-    if (chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     tutorialOpen = true
   }
 
@@ -1762,7 +1922,7 @@
   // image file is written at once and is not part of undo; the link goes in
   // through the editor, so it dirties the document and undoes like any text.
   async function pasteImage(file: Blob, type: string) {
-    if (showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (path === null) {
       toast('Save the document before pasting images')
       return
@@ -1777,7 +1937,7 @@
       if (file.size === 0) throw new Error('the pasted image is empty')
       const rel = await DocumentService.SavePastedImage(docPath, await blobToBase64(file), ext)
       // The write is async: do not drop a link into a different document.
-      if (path !== docPath || showWelcome || chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+      if (path !== docPath || showWelcome || builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
       editor.insertImageLink(rel)
     } catch (e) {
       toast(`Could not paste the image: ${e}`)
@@ -1786,6 +1946,8 @@
 
   function onEditorChange(text: string) {
     content = text
+    // Back to the text the window was opened on: Insert works again.
+    if (text === equation?.text) equationProblem = ''
     welcomeDismissed = true
     updatePreview(text)
     recountUnknownSoon(text)
@@ -1802,6 +1964,7 @@
     // Before anything changes: the keeper must not read the swap from a
     // dirty old document to a clean new one as a save of the old one.
     drafts.reset()
+    documentsOpened++
     draftWriteWarned = false
     // A swap makes any pending offer moot; the draft file stays on disk and
     // is offered again when that document is next opened.
@@ -1842,6 +2005,10 @@
     const draft = recovery
     recovery = null
     if (!draft) return
+    // Before the next draft is written, which replaces the entries kept with it.
+    if (draft.key === '') {
+      void DocumentService.RestorePendingRecord().catch((err) => console.warn('RestorePendingRecord:', err))
+    }
     // savedContent is left as the file's text (or '' for untitled), so the
     // restored document is dirty: nothing on disk holds this text yet. The
     // draft file itself stays until the next clean transition — it is still
@@ -1957,8 +2124,8 @@
   // always reports. Automatic: at launch, which only speaks up when there is
   // something to say — an offline launch must not nag.
   async function checkForUpdates(manual: boolean) {
-    if (manual && (chartOpen || tableOpen)) {
-      toast('Finish or cancel the chart or table before checking for updates.')
+    if (manual && builderOpen) {
+      toast(`Finish or cancel the ${equationOpen ? 'equation' : 'chart or table'} before checking for updates.`)
       return
     }
     try {
@@ -2031,7 +2198,7 @@
     // menu:new fires regardless of focus (and regardless of whether the
     // chart builder modal is covering the editor), so this must refuse
     // rather than swap the whole document out from under an open modal.
-    if (chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (dirty) {
       pendingAction = 'new'
       return
@@ -2096,6 +2263,7 @@
   // hostile.
   function doNew() {
     drafts.reset()
+    documentsOpened++
     draftWriteWarned = false
     // A swap makes any pending offer moot; the draft file stays on disk and
     // is offered again when that document is next opened.
@@ -2131,7 +2299,7 @@
   function requestOpen() {
     // Same reasoning as requestNew: menu:open must not swap the document out
     // from under an open chart builder modal, or the New… dialog.
-    if (chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (dirty) {
       pendingAction = 'open'
       return
@@ -2153,7 +2321,7 @@
     // Same reasoning as requestNew: menu- and welcome-pane-triggered opens
     // must not swap the document out from under an open chart builder modal,
     // or the New… dialog.
-    if (chartOpen || tableOpen || newOpen || styleFinderOpen || tutorialOpen) return
+    if (builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (dirty) {
       pendingAction = 'open'
       pendingRecentPath = p
@@ -2226,31 +2394,88 @@
   async function confirmSave() {
     // By the time save() resolves, the dirty effect has queued the draft's
     // discard, and finishPending's quit branch settles it.
-    if (await save()) finishPending()
-    else pendingAction = null
+    if (leaving) return
+    const saved = await save()
+    // Don't Save was pressed meanwhile, and it finishes what was asked for.
+    if (leaving) return
+    if (!saved) pendingAction = null
+    // Text that changed during the save is not saved: the dialog stays.
+    else if (!dirty) finishPending()
   }
 
+  function cancelPending() {
+    if (leaving) return
+    pendingAction = null
+    pendingRecentPath = null
+  }
+
+  // Set from when the author gives up the changes, or nothing is left to ask,
+  // until the document has gone. There is no way back in between: the text
+  // counts as saved by then, so another question could only lose it.
+  let leaving = $state(false)
+
   async function confirmDiscard() {
+    // Before the changes are given up: Keep Editing must keep them unsaved.
+    if (leaving || askAboutBuilderFirst()) return
+    leaving = true
     savedContent = content // treat current text as accepted; clears dirty
     disk.gone = false
-    await DocumentService.SetDirty(false)
+    try {
+      await DocumentService.SetDirty(false)
+    } catch (err) {
+      console.warn('SetDirty:', err)
+    }
     // The dirty effect above has queued the draft's discard by now; a quit
     // that follows must not outrun it.
     await drafts.settle()
-    finishPending()
+    finishPending(true)
   }
 
-  function finishPending() {
+  // An equation asked for before a close or quit can arrive behind the
+  // unsaved-changes dialog. It is asked about before the close goes on, while
+  // the document's own changes are still unsaved, or once they are saved.
+  function askAboutBuilderFirst(): boolean {
+    if (!builderHasWork || (pendingAction !== 'quit' && pendingAction !== 'close')) return false
+    builderClose = pendingAction
+    pendingAction = null
+    return true
+  }
+
+  /** `givenUp`: the author has given up the changes, so nothing more is asked. */
+  function finishPending(givenUp = false) {
+    if (!givenUp && askAboutBuilderFirst()) return
     const action = pendingAction
     const recentPath = pendingRecentPath
     pendingAction = null
     pendingRecentPath = null
-    if (action === 'quit') void drafts.settle().then(() => DocumentService.Quit())
-    else if (action === 'close') void drafts.settle().then(() => DocumentService.CloseWindow())
-    else if (action === 'new') newOpen = true
-    else if (action === 'open') {
+    // With no action a close or quit has overtaken this one, and leave() ends it.
+    if (!action) return
+    if (action === 'quit' || action === 'close') {
+      void leave(action)
+      return
+    }
+    leaving = false
+    if (action === 'new') newOpen = true
+    else {
       if (recentPath) void openRecent(recentPath)
       else void doOpen()
+    }
+  }
+
+  async function leave(how: 'quit' | 'close') {
+    leaving = true
+    // Whatever waited for the changes to be given up does not carry on after it.
+    pendingAction = null
+    pendingRecentPath = null
+    // The window goes too, and a dialog must not flash up over it.
+    equationRefusal = null
+    try {
+      await drafts.settle()
+      await (how === 'quit' ? DocumentService.Quit() : DocumentService.CloseWindow())
+    } catch (err) {
+      console.warn('leave:', err)
+    } finally {
+      leaving = false
     }
   }
 
@@ -2316,7 +2541,13 @@
   // reached clean — a dirty close goes through the unsaved-changes dialog
   // first — so there is nothing here to save.
   function closeDocument() {
+    // Don't Save can still be finishing for New or Open: with no action left it
+    // goes no further.
+    pendingAction = null
+    pendingRecentPath = null
+    leaving = false
     drafts.reset()
+    documentsOpened++
     draftWriteWarned = false
     recovery = null
     disk.reset()
@@ -2326,6 +2557,7 @@
     closeAIDialog()
     closeChartBuilder()
     closeTableBuilder()
+    closeEquation()
     newOpen = false
     styleFinderOpen = false
     tutorialOpen = false
@@ -2371,7 +2603,7 @@
       portalAlert !== null,
   )
   const otherDialogOpen = $derived(otherModalOpen || publishOpen)
-  const dialogOpen = $derived(chartOpen || tableOpen || aiDialog !== null || otherDialogOpen)
+  const dialogOpen = $derived(builderOpen || aiDialog !== null || otherDialogOpen)
 
   // The command palette (⇧⌘P, View → Command Palette…). It closes before
   // any other menu command runs (onMenu below), and focus goes back first —
@@ -2457,10 +2689,16 @@
           // 'close' from the window's close button, 'quit' from ⌘Q. Anything
           // else is treated as a quit, the older and safer reading.
           const intent = ev.data === 'close' ? 'close' : 'quit'
+          // Already on the way out, with nothing left to ask.
+          if (leaving) {
+            void leave(pendingAction === 'quit' ? 'quit' : intent)
+            return
+          }
           // Go asks with a builder open even for a clean document (mustAsk), so
-          // an uncommitted chart or table is never dropped without a word. Its
-          // dialog comes first; the unsaved-changes one, if needed, after.
-          if (chartOpen || tableOpen) {
+          // an uncommitted chart, table or equation is never dropped without a
+          // word. Its dialog comes first; the unsaved-changes one, if needed,
+          // after.
+          if (builderHasWork) {
             builderClose = intent
             return
           }
@@ -2492,6 +2730,8 @@
         'portal:pairing': (ev) => onPairing(ev.data),
         'menu:insert-chart': () => openChartBuilder(),
         'menu:insert-table': () => openTableBuilder(),
+        'menu:insert-equation': () => void openEquation(null),
+        'record:failed': (ev) => sayRecordFailed(ev.data),
         // '' is the Plain text item, and a legitimate payload — a bare fence.
         'menu:insert-code': (ev) => insertCodeBlock(ev.data),
         'menu:format': (ev) => applyFormat(ev.data),
@@ -2614,7 +2854,7 @@
       <Outline entries={outline} onjump={jumpToLine} />
     {/if}
     <section class="editor-pane" style="width: {editorWidth}%">
-      <Editor bind:this={editor} citations={() => citationContext} crossrefs={() => crossrefTargets} onpickcrossref={pickCrossref} onchange={onEditorChange} onformat={applyFormat} onscroll={onEditorScroll} onpasteimage={pasteImage} spellcheck={spellCheck} />
+      <Editor bind:this={editor} citations={() => citationContext} crossrefs={() => crossrefTargets} onpickcrossref={pickCrossref} equationHelp={() => aiState.available && aiState.hasKey && !aiState.problem} ondescribeequation={(from, to) => void openEquation({ from, to })} onchange={onEditorChange} onformat={applyFormat} onscroll={onEditorScroll} onpasteimage={pasteImage} spellcheck={spellCheck} />
     </section>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -- WAI-ARIA "window splitter" pattern: a focusable separator with arrow-key resizing is the recommended markup -->
     <div
@@ -2727,6 +2967,21 @@
     <TableBuilder initial={tableInitial} oncommit={commitTable} oncancel={closeTableBuilder} ai={aiFor('table')} />
   {/if}
 
+  {#if equation}
+    <EquationBuilder
+      provider={equationProvider}
+      context={equation.context}
+      inline={equation.place.inline}
+      {recordName}
+      problem={equationProblem}
+      oninsert={insertEquation}
+      onshown={(shown) => (equationShown = shown)}
+      onrefused={equationKeyRefused}
+      onaccepted={() => (equationKeySaved = false)}
+      oncancel={leaveEquation}
+    />
+  {/if}
+
   <!-- After the builders, which they open over. The two that can follow a key
        check wait while another modal dialog asks something, such as "Discard
        the chart?", rather than open over it. -->
@@ -2736,6 +2991,7 @@
         title={aiState.hasKey ? 'AI mode' : 'Enable AI mode'}
         provider={aiDialog.provider}
         problem={aiDialog.problem}
+        sends={aiDialog.from === 'equation' || (aiDialog.from === 'menu' && aiBuilders.length === 0) ? 'equation' : 'builder'}
         onsaved={(provider) => void aiKeySaved(provider)}
         oncancel={cancelAIKey}
       />
@@ -2774,33 +3030,25 @@
     label="Unsaved changes"
     title="Unsaved changes"
     role="alertdialog"
-    onclose={() => {
-      pendingAction = null
-      pendingRecentPath = null
-    }}
+    onclose={cancelPending}
   >
     <p>"{filename}" has unsaved changes.</p>
     {#snippet footer()}
       <button class="dialog-alt" onclick={() => void confirmDiscard()}>Don't Save</button>
-      <button
-        onclick={() => {
-          pendingAction = null
-          pendingRecentPath = null
-        }}>Cancel</button
-      >
+      <button onclick={cancelPending}>Cancel</button>
       <button class="primary" onclick={() => void confirmSave()}>Save</button>
     {/snippet}
   </Dialog>
 
   <Dialog
     open={builderClose !== null}
-    label={chartOpen ? 'Discard chart' : 'Discard table'}
-    title={chartOpen ? 'Discard the chart?' : 'Discard the table?'}
+    label={`Discard ${builderWord}`}
+    title={`Discard the ${builderWord}?`}
     role="alertdialog"
     onclose={() => (builderClose = null)}
   >
     <p>
-      The {chartOpen ? 'chart' : 'table'} you are building is not in the document yet.
+      The {builderWord} you are building is not in the document yet.
       Discard it and {builderClose === 'quit' ? 'quit' : 'close'}?
     </p>
     {#snippet footer()}

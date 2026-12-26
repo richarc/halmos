@@ -26,6 +26,8 @@ describe('keyMessage', () => {
       refused(NAMES[p]) +
       (p === 'google' ? ' A new key can take a minute to start working.' : '') +
       (p === 'openai' ? ' A restricted key must be allowed to list models.' : ''),
+    restricted: (p) =>
+      `${NAMES[p]} accepted this key but refused the request. If the key is restricted, it must also be allowed to generate text.`,
     malformed: (p) => refused(NAMES[p]),
     not_usable: (p) => notUsable(NAMES[p]) + (p === 'anthropic' ? ' Use a key made for one workspace.' : ''),
     no_credit: (p) => `${NAMES[p]} reports a billing problem with this account. Check it at ${NAMES[p]}, then try again.`,

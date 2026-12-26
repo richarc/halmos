@@ -14,6 +14,16 @@ export function isInCode(state: EditorState, pos: number): boolean {
   }
 }
 
+/** As isInCode, but false just before the code starts. */
+export function isWithinCode(state: EditorState, pos: number): boolean {
+  let node = syntaxTree(state).resolveInner(pos, 1)
+  for (;;) {
+    if (CODE_NODES.has(node.name) && node.from < pos) return true
+    if (!node.parent) return false
+    node = node.parent
+  }
+}
+
 const FENCE_RE = /^---[ \t]*\r?$/
 
 // Bounded frontmatter check for per-keystroke and per-hover callers: unlike

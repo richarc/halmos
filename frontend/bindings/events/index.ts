@@ -129,6 +129,11 @@ export const MenuInsertCode = "menu:insert-code";
 export const MenuInsertCrossref = "menu:insert-crossref";
 
 /**
+ * Name of the custom event "menu:insert-equation".
+ */
+export const MenuInsertEquation = "menu:insert-equation";
+
+/**
  * Name of the custom event "menu:insert-table".
  */
 export const MenuInsertTable = "menu:insert-table";
@@ -182,6 +187,11 @@ export const PortalPairing = "portal:pairing";
  * Name of the custom event "recents:changed".
  */
 export const RecentsChanged = "recents:changed";
+
+/**
+ * Name of the custom event "record:failed".
+ */
+export const RecordFailed = "record:failed";
 
 /**
  * Name of the custom event "settings:changed".

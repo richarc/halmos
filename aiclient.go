@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"time"
 )
@@ -18,6 +19,8 @@ type aiProvider struct {
 	versionHeader, version string
 	// keyPage is where the user makes a key.
 	keyPage string
+	// generateURL writes an answer with model.
+	generateURL, model string
 }
 
 var aiProviders = map[string]aiProvider{
@@ -27,29 +30,42 @@ var aiProviders = map[string]aiProvider{
 		versionHeader: "anthropic-version",
 		version:       "2026-10-21",
 		keyPage:       "https://platform.claude.com/keys/api-keys",
+		generateURL:   "https://api.anthropic.com/v1/messages",
+		model:         "claude-opus-5-6",
 	},
 	"openai": {
 		modelsURL: "https://api.openai.com/v1/models",
 		keyHeader: "Authorization",
 		keyPrefix: "Bearer ",
 		keyPage:   "https://platform.openai.com/settings/organization/api-keys",
+
+		generateURL: "https://api.openai.com/v1/responses",
+		model:       "gpt-6.2-sol",
 	},
 	"google": {
 		modelsURL: "https://generativelanguage.googleapis.com/v1beta/models",
 		keyHeader: "x-goog-api-key",
 		keyPage:   "https://aistudio.google.com/apikey",
+
+		generateURL: "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent",
+		model:       "gemini-4-neon",
 	},
 }
 
-const aiCheckTimeout = 15 * time.Second
+const (
+	aiCheckTimeout = 15 * time.Second
+	// Long enough for a model that thinks before it answers.
+	aiEquationTimeout = 120 * time.Second
+)
 
-// aiClient asks a provider whether it accepts a key.
+// aiClient asks a provider whether it accepts a key, and for answers.
 type aiClient struct {
 	http    *http.Client
 	version string
 	// Replaced in tests, which must not reach a provider.
-	providers map[string]aiProvider
-	timeout   time.Duration
+	providers       map[string]aiProvider
+	timeout         time.Duration
+	equationTimeout time.Duration
 }
 
 func newAIClient(version string) *aiClient {
@@ -58,6 +74,8 @@ func newAIClient(version string) *aiClient {
 		version:   version,
 		providers: aiProviders,
 		timeout:   aiCheckTimeout,
+
+		equationTimeout: aiEquationTimeout,
 	}
 }
 
@@ -72,9 +90,24 @@ func (c *aiClient) checkKey(ctx context.Context, provider, key string) string {
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, p.modelsURL, nil)
+	req, err := c.newRequest(ctx, http.MethodGet, p.modelsURL, nil, p, key)
 	if err != nil {
 		return "unreachable"
+	}
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "unreachable"
+	}
+	_ = resp.Body.Close()
+	return aiAnswerCode(provider, resp.StatusCode)
+}
+
+// newRequest is a request to p carrying key, in its header only.
+func (c *aiClient) newRequest(ctx context.Context, method, url string, body io.Reader, p aiProvider, key string) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, url, body)
+	if err != nil {
+		return nil, err
 	}
 	req.Header.Set(p.keyHeader, p.keyPrefix+key)
 	if p.versionHeader != "" {
@@ -85,17 +118,11 @@ func (c *aiClient) checkKey(ctx context.Context, provider, key string) string {
 		ua += "/" + c.version
 	}
 	req.Header.Set("User-Agent", ua)
-
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return "unreachable"
-	}
-	_ = resp.Body.Close()
-	return aiAnswerCode(provider, resp.StatusCode)
+	return req, nil
 }
 
-// aiAnswerCode is the one place a provider's status becomes a code. It comes
-// from the providers' documentation. Only a 200 accepts a key.
+// aiAnswerCode turns the status of a key check into a code. It comes from the
+// providers' documentation. Only a 200 accepts a key.
 func aiAnswerCode(provider string, status int) string {
 	switch {
 	case status == 200:

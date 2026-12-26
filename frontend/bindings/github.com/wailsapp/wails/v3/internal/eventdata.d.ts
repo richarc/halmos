@@ -36,6 +36,7 @@ declare module "@wailsio/runtime" {
             "menu:insert-citation": void;
             "menu:insert-code": string;
             "menu:insert-crossref": void;
+            "menu:insert-equation": void;
             "menu:insert-table": void;
             "menu:new": void;
             "menu:open": void;
@@ -47,6 +48,7 @@ declare module "@wailsio/runtime" {
             "menu:unpublish": void;
             "portal:pairing": main$0.PairingEvent;
             "recents:changed": void;
+            "record:failed": string;
             "settings:changed": void;
         }
     }

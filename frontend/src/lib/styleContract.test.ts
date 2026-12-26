@@ -481,6 +481,23 @@ describe('control styling', () => {
     expect(CSS).toMatch(/\.publish-dialog \.dialog-body\s*\{[^}]*flex:\s*1[^}]*overflow-y:\s*auto[^}]*min-height:\s*0/)
   })
 
+  // The model's LaTeX can draw something of any size (\\rule{9999em}{9999em}
+  // passes its checks), and a tall equation must not push the buttons away.
+  // jsdom has no layout; both were seen in WKWebView.
+  it('cuts the equation window drawings off at their own box, and scrolls its body', () => {
+    const rule = (selector: string) => {
+      const start = css.indexOf(`\n${selector} {`)
+      expect(start, selector).toBeGreaterThan(-1)
+      return css.slice(start, css.indexOf('}', start))
+    }
+    const drawing = css.match(/\.equation-drawing \{[^}]*max-height[^}]*\}/)?.[0]
+    expect(drawing).toMatch(/overflow: auto/)
+    expect(drawing).toMatch(/position: relative; isolation: isolate/)
+    expect(rule('.equation-symbol')).toMatch(/isolation: isolate; overflow: hidden/)
+    expect(rule('.equation-symbol')).toMatch(/max-height/)
+    expect(rule('.equation-builder .dialog-body')).toMatch(/min-height: 0; overflow-y: auto/)
+  })
+
   it('keeps the dialog footer visible when the body scrolls', () => {
     // The branch's headline UX fix: a large pasted table used to scroll
     // Insert chart out of sight along with the rest of the dialog body.

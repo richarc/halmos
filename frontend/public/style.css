@@ -63,6 +63,8 @@
   --editor-gutter-bg: #f4f4f4;
   --editor-gutter-fg: #5c5c5c;
   --editor-active-line: #00000008;
+  /* What a correction changed, in Insert Equation's LaTeX box. */
+  --changed-bg: #fdeeb5;
 
   --syn-heading: #0b3d91;
   --syn-emphasis: #7a5200;
@@ -124,6 +126,7 @@
   --editor-gutter-bg: #242424;
   --editor-gutter-fg: #8f8f8f;
   --editor-active-line: #ffffff0d;
+  --changed-bg: #4a3f14;
 
   --syn-heading: #a8c8ff;
   --syn-emphasis: #e2c07f;
@@ -175,6 +178,7 @@
   --editor-gutter-bg: #e8dcc0;
   --editor-gutter-fg: #6f5f47;
   --editor-active-line: #5a3c0a0f;
+  --changed-bg: #ecd28a;
 
   --syn-heading: #7a3b0a;
   --syn-emphasis: #7a5200;
@@ -195,7 +199,9 @@
    no palette of its own — there is nothing left to re-light.
    Named --doc-* rather than reusing --fg and friends so that a rule under the
    sheet says at the point of use which of the two palettes it means.
-   Enforced by styleContract.test.ts and measured by contrast.test.ts. */
+   Enforced by styleContract.test.ts and measured by contrast.test.ts.
+   The equation window draws on the same paper. */
+.equation-drawing,
 .sheet {
   --doc-bg: #ffffff;
   --doc-fg: #000000;
@@ -784,6 +790,73 @@ dialog::backdrop { background: var(--backdrop); }
 .ai-saved { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ai-check { display: flex; align-items: baseline; gap: 8px; margin-top: 12px; }
 button.link-button.ai-link { align-self: flex-start; padding: 0; border: 0; font-size: 12px; color: var(--accent); }
+/* Insert Equation. The body scrolls, not the dialog, so the buttons stay in
+   reach and nothing focused ends up behind them. */
+.equation-builder[open] {
+  display: flex; flex-direction: column;
+  width: min(600px, 90vw); max-width: none; overflow: hidden;
+}
+.equation-builder .dialog-body { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+.equation-builder .modal-buttons { flex: none; flex-wrap: wrap; }
+/* A line of its own above the buttons. */
+.equation-problem { flex: 1 0 100%; font-size: 13px; color: var(--cite-error-fg); }
+/* Read out, not seen: it repeats what the window shows. */
+.equation-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.equation-step { display: flex; flex-direction: column; gap: 12px; }
+.equation-step > * { flex: none; }
+.equation-field { display: flex; flex-direction: column; gap: 4px; }
+.equation-field > label, .equation-label, .equation-forms legend { font-weight: 600; }
+.equation-field .field-error { color: var(--cite-error-fg); }
+.equation-builder textarea { background: var(--overlay-bg); border-color: var(--edge-strong); width: 100%; min-height: 28px; max-height: 30vh; resize: none; line-height: 1.4; }
+.equation-builder textarea:disabled { opacity: 0.45; }
+.equation-ask { display: flex; align-items: flex-start; gap: 8px; }
+.equation-ask textarea { flex: 1; min-width: 0; }
+.equation-ask button { flex: none; line-height: normal; }
+.equation-field > button.link-button.ai-link { margin-top: 4px; }
+.equation-paragraph { display: flex; align-items: baseline; gap: 8px; }
+.equation-context summary { cursor: pointer; color: var(--muted); }
+.equation-context p { margin-top: 4px; padding: 8px; max-height: 20vh; overflow-y: auto; white-space: pre-wrap; background: var(--surface); border-radius: 6px; }
+.equation-asked { padding: 8px; max-height: 20vh; overflow-y: auto; white-space: pre-wrap; background: var(--surface); border-radius: 6px; }
+/* The model's LaTeX can draw something of any size, so a drawing is cut off at
+   its own box and never lies over the words or the buttons. */
+.equation-drawing {
+  display: block; position: relative; isolation: isolate; overflow: auto;
+  max-height: 40vh; padding: 8px 12px;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--sheet-paper); color: var(--doc-fg);
+  overflow-wrap: normal;
+}
+.equation-drawing:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Room for what KaTeX draws above its own line box, or the scroller cuts the
+   top off an exponent in a fraction. */
+.equation-drawing .katex-display { margin: 0; padding: 4px 0; }
+.equation-drawing.stale > * { opacity: 0.45; }
+.equation-undrawn { color: var(--cite-error-fg); }
+.equation-notes { display: flex; flex-direction: column; gap: 4px; }
+.equation-notes p + p { margin-top: 0; }
+.equation-notes.edited { color: var(--muted); }
+.equation-symbols { list-style: none; color: var(--muted); }
+.equation-symbols li { display: inline; }
+.equation-symbols li + li::before { content: ' · '; }
+.equation-symbol {
+  display: inline-block; position: relative; isolation: isolate; overflow: hidden;
+  max-width: 100%; max-height: 4em; padding: 2px 0; vertical-align: middle;
+}
+.equation-forms { display: flex; flex-direction: column; gap: 8px; min-width: 0; border: 0; }
+.equation-forms legend { margin-bottom: 8px; }
+.equation-form { display: block; position: relative; padding: 8px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+/* A ring as well as a colour, and no change of size. */
+.equation-form.selected { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.equation-form:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.equation-form input { position: absolute; opacity: 0; }
+.equation-form .equation-drawing { max-height: 30vh; border: 0; }
+.equation-form-summary { display: block; margin-top: 4px; }
+.latex-box { border: 1px solid var(--edge-strong); border-radius: 6px; overflow: hidden; }
+.latex-box:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.latex-box.disabled { opacity: 0.45; }
+/* An underline or a caret as well as the colour. */
+.latex-changed { background: var(--changed-bg); color: inherit; border-bottom: 2px solid var(--accent); }
+.latex-removed { display: inline-block; width: 6px; height: 1.2em; vertical-align: text-bottom; background: var(--changed-bg); border-left: 2px solid var(--accent); }
 /* Connect to Halmos: the code to compare with the browser's. */
 .connect-code {
   margin: 16px 0;
@@ -1186,8 +1259,10 @@ button.link-button.publish-source { padding: 0; border: 0; font-size: 12px; colo
    which sets --math-fit; 1.21em is KaTeX's own size for .katex, restated here
    because the factor has to multiply it. One that would need shrinking past
    fitMath's minimum scrolls sideways instead of running off the page. */
-.sheet .katex-display > .katex { font-size: calc(1.21em * var(--math-fit, 1)); }
-.sheet .katex-display { overflow-x: auto; overflow-y: hidden; }
+.sheet .katex-display > .katex,
+.equation-drawing .katex-display > .katex { font-size: calc(1.21em * var(--math-fit, 1)); }
+.sheet .katex-display,
+.equation-drawing .katex-display { overflow-x: auto; overflow-y: hidden; }
 .preview-pane .csl-bib-body { line-height: 1.7; }
 .preview-pane .csl-entry { margin-bottom: 0.5em; }
 /* A numbered style (IEEE, APS) gives the number and the reference a block

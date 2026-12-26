@@ -63,6 +63,8 @@ const PAIRS: Array<[label: string, fg: string, bg: string, target: number]> = [
   ['strong edge on overlay-bg', '--edge-strong', '--overlay-bg', 3],
   ['strong edge on panel', '--edge-strong', '--panel', 3],
   ['editor text', '--editor-fg', '--editor-bg', 7],
+  ['changed LaTeX', '--editor-fg', '--changed-bg', 4.5],
+  ['changed LaTeX underline', '--accent', '--changed-bg', 3],
   ['gutter numbers', '--editor-gutter-fg', '--editor-gutter-bg', 4.5],
   ['syntax heading', '--syn-heading', '--editor-bg', 4.5],
   ['syntax emphasis', '--syn-emphasis', '--editor-bg', 4.5],

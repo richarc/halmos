@@ -6,7 +6,7 @@
  */
 export interface AIState {
     /**
-     * Available is the build's switch (aimode_on.go).
+     * Available is aiModeAvailable (aimode.go).
      */
     "available": boolean;
 
@@ -18,7 +18,8 @@ export interface AIState {
     "hasKey": boolean;
 
     /**
-     * Problem is keychain_read when the stored key could not be read.
+     * Problem is keychain_read when the stored key could not be read, and
+     * refused when its provider would not accept it.
      */
     "problem": string;
 }
@@ -181,6 +182,67 @@ export interface Draft {
      * draft was started from: another program wrote it since.
      */
     "changed": boolean;
+}
+
+/**
+ * EquationAnswer is an equation, or why there is none: Code is "" or a fixed
+ * code, and never the provider's words. Forms is never nil.
+ */
+export interface EquationAnswer {
+    "code": string;
+    "provider": string;
+
+    /**
+     * Model is the one asked for, AnsweredBy the one the answer names.
+     */
+    "model": string;
+    "answeredBy": string;
+    "found": boolean;
+    "message": string;
+    "forms": EquationForm[] | null;
+}
+
+export interface EquationForm {
+    "latex": string;
+    "summary": string;
+    "changed": string;
+    "symbols": EquationSymbol[] | null;
+}
+
+/**
+ * EquationInserted is what the frontend knows of an equation it has just put
+ * into the document. Context is empty when the paragraph was not sent.
+ */
+export interface EquationInserted {
+    "provider": string;
+    "model": string;
+    "answeredBy": string;
+    "description": string;
+    "corrections": string[] | null;
+    "context": string;
+    "latexGiven": string;
+    "latexInserted": string;
+    "section": string;
+}
+
+/**
+ * EquationRequest is what one click sends. Latex and Corrections, the new one
+ * last, are set on a correction; Failed and FailedError on a retry. Inline is
+ * for an equation inside a sentence.
+ */
+export interface EquationRequest {
+    "description": string;
+    "context": string;
+    "inline"?: boolean;
+    "latex": string;
+    "corrections": string[] | null;
+    "failed": string;
+    "failedError": string;
+}
+
+export interface EquationSymbol {
+    "symbol": string;
+    "meaning": string;
 }
 
 /**

@@ -13,6 +13,8 @@ func init() {
 	application.RegisterEvent[DocMove]("document:moved")
 	application.RegisterEvent[DocDeleted]("document:deleted")
 	application.RegisterEvent[application.Void]("document:closed")
+	// The AI-use record could not be written; the payload is its file name.
+	application.RegisterEvent[string]("record:failed")
 	// "close" from the window's close button, "quit" from every quit.
 	application.RegisterEvent[string]("close:confirm")
 	// A .md handed over by Finder while running.
@@ -44,6 +46,7 @@ func init() {
 	application.RegisterEvent[application.Void]("menu:insert-crossref")
 	application.RegisterEvent[application.Void]("menu:insert-chart")
 	application.RegisterEvent[application.Void]("menu:insert-table")
+	application.RegisterEvent[application.Void]("menu:insert-equation")
 	application.RegisterEvent[string]("menu:insert-code")
 	application.RegisterEvent[string]("menu:citation-style")
 	application.RegisterEvent[string]("menu:format")

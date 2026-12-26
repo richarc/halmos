@@ -603,7 +603,7 @@ func addAppMenu(menu *application.Menu, name string, onAccount, onAIMode func(),
 	appMenu.AddRole(application.Quit)
 }
 
-// aiModeAction is what AI Mode… does, or nil in a build without AI mode.
+// aiModeAction is what AI Mode… does, or nil when AI mode is not available.
 func aiModeAction(available bool, open func()) func() {
 	if !available {
 		return nil
@@ -678,6 +678,9 @@ func addInsertMenu(menu *application.Menu, emit func(name string, data ...any), 
 	// has no tabs to reopen.
 	cmds.item(insert.Add("Table…").SetAccelerator("shift+cmdorctrl+t"), insertP, func() {
 		emit("menu:insert-table", nil)
+	}, doc)
+	cmds.item(insert.Add("Equation…"), insertP, func() {
+		emit("menu:insert-equation", nil)
 	}, doc)
 
 	// A submenu rather than a dialog: a code fence is a delimiter and a

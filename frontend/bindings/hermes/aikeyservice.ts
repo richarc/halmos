@@ -5,8 +5,8 @@
  * AIKeyService is the frontend's way to the user's own AI provider key:
  * checking and saving one, saying whether there is one, removing it, and
  * opening the page where the provider issues them. No method returns the key;
- * the AI features read it in Go with storedKey. In a build without AI mode it
- * does nothing: no request, no Keychain access, no page opened.
+ * the AI features read it in Go with storedKey. When AI mode is not
+ * available it does nothing: no request, no Keychain access, no page opened.
  * @module
  */
 
@@ -29,8 +29,8 @@ export function CancelCheck(): $CancellablePromise<void> {
 /**
  * CheckAndSaveKey asks the provider about key and stores it if accepted,
  * replacing the one before. It returns "" when saved, else a code; whatever
- * goes wrong, the old key stays. A check already running is cancelled. In a
- * build without AI mode it returns unavailable.
+ * goes wrong, the old key stays. A check already running is cancelled. When
+ * AI mode is not available it returns unavailable.
  * 
  * Wails logs the arguments of every bound call at Debug level, and one of
  * these is the key. The app keeps Wails' default level, Info, so it is not
@@ -42,8 +42,8 @@ export function CheckAndSaveKey(provider: string, key: string): $CancellableProm
 }
 
 /**
- * OpenKeyPage opens the provider's page for making a key in the browser. In a
- * build without AI mode it returns an error.
+ * OpenKeyPage opens the provider's page for making a key in the browser. When
+ * AI mode is not available it returns an error.
  */
 export function OpenKeyPage(provider: string): $CancellablePromise<void> {
     return $Call.ByID(4029854744, provider);
@@ -52,16 +52,16 @@ export function OpenKeyPage(provider: string): $CancellablePromise<void> {
 /**
  * RemoveKey deletes the key and sets aiMode back to unasked. It returns ""
  * or keychain_delete, when the key and the setting are as they were. A check
- * in progress is cancelled, so it cannot save a key after this. In a build
- * without AI mode it returns unavailable.
+ * in progress is cancelled, so it cannot save a key after this. When AI
+ * mode is not available it returns unavailable.
  */
 export function RemoveKey(): $CancellablePromise<string> {
     return $Call.ByID(3547538227);
 }
 
 /**
- * State says whether there is a key, and whose. In a build without AI mode it
- * leaves the Keychain alone.
+ * State says whether there is a key, and whose. When AI mode is not
+ * available it leaves the Keychain alone.
  */
 export function State(): $CancellablePromise<$models.AIState> {
     return $Call.ByID(2765179225);

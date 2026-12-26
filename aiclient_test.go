@@ -28,6 +28,10 @@ func testAIClient(t *testing.T, base string) *aiClient {
 			t.Fatal(err)
 		}
 		p.modelsURL = base + u.Path
+		if u, err = url.Parse(p.generateURL); err != nil {
+			t.Fatal(err)
+		}
+		p.generateURL = base + u.Path
 		providers[id] = p
 	}
 	c := newAIClient("9.9.9")
@@ -56,6 +60,23 @@ func TestAIProviderTable(t *testing.T) {
 	}
 	if aiCheckTimeout != 15*time.Second || newAIClient("").timeout != aiCheckTimeout {
 		t.Errorf("timeout %v, want 15s", newAIClient("").timeout)
+	}
+}
+
+func TestAIProviderEquationTable(t *testing.T) {
+	want := map[string][2]string{
+		"anthropic": {"https://api.anthropic.com/v1/messages", "claude-opus-5-6"},
+		"openai":    {"https://api.openai.com/v1/responses", "gpt-6.2-sol"},
+		"google":    {"https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent", "gemini-4-neon"},
+	}
+	for id, w := range want {
+		if p := aiProviders[id]; p.generateURL != w[0] || p.model != w[1] {
+			t.Errorf("%s: %q %q, want %q", id, p.generateURL, p.model, w)
+		}
+	}
+	c := newAIClient("")
+	if aiEquationTimeout != 120*time.Second || c.equationTimeout != aiEquationTimeout {
+		t.Errorf("timeout %v, want 120s", c.equationTimeout)
 	}
 }
 

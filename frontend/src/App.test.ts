@@ -5,7 +5,7 @@ import { EditorView } from '@codemirror/view'
 import { undo } from '@codemirror/commands'
 import { completionStatus, acceptCompletion, closeCompletion, startCompletion } from '@codemirror/autocomplete'
 
-const { DocumentService, SettingsService, UpdateService, listeners, recents, settings, DEFAULT_SETTINGS } = vi.hoisted(() => {
+const { DocumentService, SettingsService, UpdateService, EquationService, listeners, recents, settings, DEFAULT_SETTINGS } = vi.hoisted(() => {
   const listeners: Record<string, (ev: { data: unknown }) => void> = {}
   const recents = { current: [] as string[] }
   const DEFAULT_SETTINGS = {
@@ -63,12 +63,18 @@ const { DocumentService, SettingsService, UpdateService, listeners, recents, set
       WriteDraft: vi.fn(async (_docPath: string, _content: string) => {}),
       DiscardDraft: vi.fn(async (_docPath: string) => {}),
       RecoverDraft: vi.fn(async (_docPath: string) => ({ found: false, content: '' })),
+      RestorePendingRecord: vi.fn(async () => {}),
       SavePastedImage: vi.fn(async (_doc: string, _data: string | null, _ext: string) => 'images/pasted-20261017-140305.png'),
     },
     SettingsService: {
       Settings: vi.fn(async () => settings.current),
       UpdateSettings: vi.fn(async (_next: typeof DEFAULT_SETTINGS) => {}),
       ChangeSettings: vi.fn(async (_base: typeof DEFAULT_SETTINGS, _next: typeof DEFAULT_SETTINGS) => {}),
+    },
+    EquationService: {
+      Ask: vi.fn(async (_req: Record<string, unknown>) => ({}) as Record<string, unknown>),
+      Cancel: vi.fn(async () => {}),
+      Inserted: vi.fn(async (_e: Record<string, unknown>) => {}),
     },
     UpdateService: {
       CheckForUpdates: vi.fn(async (_force: boolean) => ({
@@ -197,6 +203,7 @@ vi.mock('../bindings/hermes', () => ({
   CommandService,
   StyleService,
   AIKeyService,
+  EquationService,
   DemoService: {
     Script: vi.fn(async () => null),
     StartRecording: vi.fn(async () => {}),
@@ -2031,6 +2038,7 @@ describe('recovery drafts', () => {
     // The file on disk still holds the old text, so the document is dirty.
     expect(target.querySelector('.status-bar')!.textContent).toContain('— Edited')
     expect(DocumentService.DiscardDraft).not.toHaveBeenCalled()
+    expect(DocumentService.RestorePendingRecord).not.toHaveBeenCalled()
   })
 
   it('Discard Draft removes the draft and keeps the file as opened', async () => {
@@ -2066,6 +2074,12 @@ describe('recovery drafts', () => {
     expect(target.textContent).toContain('never saved')
     expect(target.querySelector('.status-bar')!.textContent).toContain('Untitled — Edited')
     expect(target.querySelector('.welcome')).toBeNull()
+    // Before the next draft is written, which would replace the copy.
+    expect(DocumentService.RestorePendingRecord).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(DocumentService.WriteDraft).toHaveBeenCalledWith('', '# Scratch\n\nnever saved\n'))
+    expect(DocumentService.RestorePendingRecord.mock.invocationCallOrder[0]).toBeLessThan(
+      DocumentService.WriteDraft.mock.invocationCallOrder[0],
+    )
   })
 
   it('discarding the untitled draft on a first launch still opens the template', async () => {
@@ -5352,5 +5366,1146 @@ describe('AI mode', () => {
     press(target, 'Done')
     send('menu:command-palette')
     expect(target.querySelector('.palette')).not.toBeNull()
+  })
+})
+
+describe('insert equation', () => {
+  const HEAT = '\\frac{\\partial u}{\\partial t} = \\alpha \\nabla^2 u'
+  const DOC = '# Results\n\nThe rod cools.\n\nIt is thin.\n\n## Next\n\nLater text.\n'
+  const CHANGED = 'The document changed while this window was open. Copy the LaTeX and insert it by hand.'
+  const REFUSED = 'Anthropic did not accept this key. Check that you copied all of it.'
+  const KEY_CHANGED = 'The key was changed. Try again.'
+  const RESTRICTED =
+    'Anthropic accepted this key but refused the request. If the key is restricted, it must also be allowed to generate text.'
+  const IN_TEXT = 'Put the cursor in the text to insert an equation.'
+
+  // What Go holds, as in 'AI mode' above, but with no builder that has AI help.
+  let go = { ...NO_AI }
+  beforeEach(() => {
+    go = { ...NO_AI, available: true, provider: 'anthropic', hasKey: true }
+    DocumentService.RecoverDraft.mockImplementation(async () => ({ found: false, content: '' }))
+    AIKeyService.State.mockImplementation(async () => ({ ...go }))
+    AIKeyService.CheckAndSaveKey.mockImplementation(async (provider) => {
+      go = { ...go, provider, hasKey: true, problem: '' }
+      return ''
+    })
+    EquationService.Ask.mockImplementation(async () => answer())
+  })
+  afterEach(() => {
+    AIKeyService.State.mockImplementation(async () => ({ ...NO_AI }))
+    AIKeyService.CheckAndSaveKey.mockImplementation(async () => '')
+  })
+
+  const answer = (extra: Record<string, unknown> = {}) => ({
+    code: '', provider: 'anthropic', model: 'asked-for', answeredBy: 'answered', found: true, message: '',
+    forms: [{ latex: HEAT, summary: 'The heat equation.', symbols: [], changed: '' }], ...extra,
+  })
+  async function settled() {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    flushSync()
+  }
+  const send = async (name: string, data: unknown = null) => {
+    listeners[name]({ data })
+    flushSync()
+    await settled()
+  }
+  const view = (target: HTMLElement) => EditorView.findFromDOM(target.querySelector('.editor-pane .cm-editor')!)!
+  const text = (target: HTMLElement) => view(target).state.doc.toString()
+  async function start(doc = DOC, cursor = doc.indexOf('It is') + 'It is thin.'.length) {
+    const target = await openDoc(doc)
+    view(target).dispatch({ selection: { anchor: cursor } })
+    await settled()
+    return target
+  }
+  /** Opens the window from the menu, with the cursor after "It is thin.". */
+  async function startOpen(doc?: string, cursor?: number) {
+    const target = await start(doc, cursor)
+    await send('menu:insert-equation')
+    return target
+  }
+  const open = (target: HTMLElement) =>
+    [...target.querySelectorAll('dialog[open]')].map((d) => d.getAttribute('aria-label'))
+  const dialog = (target: HTMLElement, label: string) =>
+    target.querySelector<HTMLDialogElement>(`dialog[aria-label="${label}"][open]`)!
+  const keyDialog = (target: HTMLElement) => target.querySelector('#ai-key')?.closest('dialog') as HTMLDialogElement
+  const box = (target: HTMLElement) => target.querySelector<HTMLTextAreaElement>('#equation-description')!
+  const toastText = (target: HTMLElement) => target.querySelector('.toast')?.textContent ?? ''
+  const press = async (root: HTMLElement, label: string) => {
+    buttonByText(root, label)!.click()
+    await settled()
+  }
+  const esc = async (d: Element) => {
+    d.dispatchEvent(new Event('cancel', { cancelable: true }))
+    await settled()
+  }
+  const fill = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+    field.value = value
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    flushSync()
+  }
+  const saveKey = async (target: HTMLElement) => {
+    fill(target.querySelector<HTMLInputElement>('#ai-key')!, 'made-up')
+    await press(keyDialog(target), 'Check and Save')
+  }
+  /** Types a description and gets the equation. */
+  const show = async (target: HTMLElement) => {
+    fill(box(target), 'heat equation')
+    await press(target, 'Show Equation')
+  }
+  const paragraph = async (target: HTMLElement) => {
+    const tick = target.querySelector<HTMLInputElement>('.equation-paragraph input')!
+    if (tick.disabled) return null
+    tick.click()
+    flushSync()
+    return target.querySelector('.equation-context p')!.textContent
+  }
+
+  describe('opening', () => {
+    it('opens on the paragraph above, with the provider and the record', async () => {
+      go = { ...go, provider: 'openai' }
+      const target = await startOpen()
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(target.textContent).toContain('Your description is sent to OpenAI.')
+      expect(await paragraph(target)).toBe('It is thin.')
+      await show(target)
+      expect(target.textContent).toContain('When you insert it, Halmos records this in paper.ai.json')
+    })
+
+    it.each([
+      ['a paragraph, reads it', 'It is thin.', 'It is thin.', 'Results'],
+      ['a heading, has no paragraph', '## Next', null, 'Next'],
+      // A block, which goes above that line.
+      ['an image, reads what is above it', '![A rod](rod.png)', 'It is thin.', 'Results'],
+    ])('at the start of %s', async (_what, line, context, section) => {
+      const doc = DOC.replace('## Next', '![A rod](rod.png)\n\n## Next')
+      const target = await startOpen(doc, doc.indexOf(line))
+      expect(await paragraph(target)).toBe(context)
+      await show(target)
+      await press(target, 'Insert')
+      expect(EquationService.Inserted.mock.calls[0][0]).toMatchObject({ section, context: context ?? '' })
+    })
+
+    it('does nothing in a build without AI mode', async () => {
+      go = { ...go, available: false }
+      const target = await startOpen('```\nResults\n```\n', 5)
+      expect(open(target)).toEqual([])
+      expect(toastText(target)).toBe('')
+    })
+
+    it('does nothing on the welcome screen', async () => {
+      recents.current = ['/tmp/paper.md']
+      const { target } = mountApp()
+      await vi.waitFor(() => expect(target.querySelector('.welcome')).not.toBeNull())
+      await send('menu:insert-equation')
+      expect(open(target)).toEqual([])
+    })
+
+    it.each([
+      ['menu:insert-chart', 'Insert chart'],
+      ['menu:insert-table', 'Insert table'],
+      ['menu:new', 'New document'],
+      ['menu:ai-mode', 'AI mode'],
+      ['menu:publish', 'Publish'],
+    ])('does nothing while %s is open', async (event, label) => {
+      const target = await start()
+      await send(event)
+      await vi.waitFor(() => expect(open(target)).toEqual([label]))
+      await send('menu:insert-equation')
+      expect(open(target)).toEqual([label])
+    })
+
+    it('keeps the other builders and a second window out', async () => {
+      const target = await startOpen()
+      fill(box(target), 'heat')
+      for (const event of ['menu:insert-equation', 'menu:insert-chart', 'menu:insert-table', 'menu:new']) await send(event)
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(box(target).value).toBe('heat')
+    })
+
+    it.each([
+      ['code', '# Results\n\n```python\nx = 1\n```\n', 'x = 1'],
+      ['frontmatter', '---\ntitle: Results\n---\n\nText.\n', 'title'],
+      ['maths', '# Results\n\n$$\nE = mc^2\n$$\n', 'mc^2'],
+    ])('says where to put the cursor when it is in %s', async (_what, doc, inside) => {
+      // No key: the author must not add one only to be told this.
+      go = { ...go, provider: '', hasKey: false }
+      const target = await startOpen(doc, doc.indexOf(inside) + 1)
+      expect(open(target)).toEqual([])
+      expect(toastText(target)).toBe(IN_TEXT)
+    })
+
+    // The Keychain can take its time.
+    it('does not open over what opened while the key was read', async () => {
+      const target = await start()
+      let read = () => {}
+      AIKeyService.State.mockImplementationOnce(() => new Promise((resolve) => (read = () => resolve({ ...go }))))
+      await send('menu:insert-equation')
+      await send('menu:insert-chart')
+      read()
+      await settled()
+      expect(open(target)).toEqual(['Insert chart'])
+    })
+
+    it('does not open in another document than it was asked for', async () => {
+      const target = await start()
+      let read = () => {}
+      AIKeyService.State.mockImplementationOnce(() => new Promise((resolve) => (read = () => resolve({ ...go }))))
+      await send('menu:insert-equation')
+      DocumentService.OpenPath.mockResolvedValueOnce({ path: '/tmp/other.md', content: '# Other\n\nText.\n' })
+      await send('menu:open-recent', '/tmp/other.md')
+      expect(text(target)).toContain('Other')
+      read()
+      await settled()
+      expect(open(target)).toEqual([])
+    })
+
+    it('does not open once the document is closed', async () => {
+      const target = await start()
+      let read = () => {}
+      AIKeyService.State.mockImplementationOnce(() => new Promise((resolve) => (read = () => resolve({ ...go }))))
+      await send('menu:insert-equation')
+      recents.current = []
+      await send('recents:changed')
+      await send('document:closed')
+      read()
+      await settled()
+      expect(open(target)).toEqual([])
+    })
+  })
+
+  describe('the key', () => {
+    it('asks for a key first, then opens without the question about the default', async () => {
+      go = { ...go, builders: ['chart'], provider: '', hasKey: false }
+      const target = await startOpen()
+      expect(open(target)).toEqual(['Enable AI mode'])
+      expect(keyDialog(target).textContent).toContain('When you ask for an equation, your description is sent to Anthropic')
+      await saveKey(target)
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(SettingsService.ChangeSettings).not.toHaveBeenCalled()
+    })
+
+    it.each(['Cancel', 'Esc'])('%s opens nothing', async (how) => {
+      go = { ...go, provider: '', hasKey: false }
+      const target = await startOpen()
+      if (how === 'Esc') await esc(keyDialog(target))
+      else await press(keyDialog(target), 'Cancel')
+      expect(open(target)).toEqual([])
+    })
+
+    it.each([
+      ['refused', { problem: 'refused' }, REFUSED],
+      ['unreadable', { provider: '', hasKey: false, problem: 'keychain_read' }, 'Could not read the key from the Keychain. Enter it again.'],
+    ])('asks again for a key that is %s', async (_what, state, message) => {
+      go = { ...go, ...state }
+      const target = await startOpen()
+      expect(open(target)).not.toContain('Insert Equation')
+      expect(keyDialog(target).textContent).toContain(message)
+      await saveKey(target)
+      expect(open(target)).toEqual(['Insert Equation'])
+    })
+
+    it('does not open in another document than the key was asked for', async () => {
+      go = { ...go, provider: '', hasKey: false }
+      const target = await startOpen()
+      DocumentService.OpenPath.mockResolvedValueOnce({ path: '/tmp/other.md', content: '# Other\n\nText.\n' })
+      await send('menu:open-recent', '/tmp/other.md')
+      await saveKey(target)
+      expect(open(target)).toEqual([])
+    })
+
+    it.each(['accepted', 'cancelled', 'dismissed with Esc'])('refused while asking: the window is still there once the key dialog is %s', async (how) => {
+      const target = await startOpen()
+      EquationService.Ask.mockImplementationOnce(async () => {
+        go = { ...go, problem: 'refused' }
+        return answer({ code: 'refused', forms: [] })
+      })
+      await show(target)
+      expect(open(target)).toEqual(['Insert Equation', 'AI mode'])
+      expect(keyDialog(target).textContent).toContain(REFUSED)
+      expect(keyDialog(target).textContent).toContain('and the preceding paragraph if you choose it.')
+      if (how === 'accepted') await saveKey(target)
+      else if (how === 'cancelled') await press(keyDialog(target), 'Cancel')
+      else await esc(keyDialog(target))
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(box(target).value).toBe('heat equation')
+      await press(target, 'Show Equation')
+      expect(target.querySelector('.equation-notes')).not.toBeNull()
+    })
+
+    describe('that passes the check but is refused for the request', () => {
+      const refuse = () =>
+        EquationService.Ask.mockImplementationOnce(async () => {
+          go = { ...go, problem: 'refused' }
+          return answer({ code: 'refused', forms: [] })
+        })
+      const again = (target: HTMLElement) => press(target, 'Show Equation')
+
+      it('says so when it was saved since the last refusal', async () => {
+        const target = await startOpen()
+        refuse()
+        await show(target)
+        expect(keyDialog(target).textContent).toContain(REFUSED)
+        await saveKey(target)
+        refuse()
+        await again(target)
+        expect(keyDialog(target).textContent).toContain(RESTRICTED)
+        expect(keyDialog(target).textContent).not.toContain(REFUSED)
+        // Nothing was saved in between, so there is nothing new to say of it.
+        await press(keyDialog(target), 'Cancel')
+        refuse()
+        await again(target)
+        expect(keyDialog(target).textContent).toContain(REFUSED)
+      })
+
+      it('does not say so once it has worked', async () => {
+        const target = await startOpen()
+        refuse()
+        await show(target)
+        await saveKey(target)
+        await again(target)
+        expect(target.querySelector('.equation-notes')).not.toBeNull()
+        refuse()
+        fill(target.querySelector<HTMLTextAreaElement>('#equation-change')!, 'flip the sign')
+        await press(target, 'Update')
+        expect(keyDialog(target).textContent).toContain(REFUSED)
+      })
+
+      it('does not say so in the next window', async () => {
+        const target = await startOpen()
+        refuse()
+        await show(target)
+        await saveKey(target)
+        await press(target, 'Cancel')
+        await send('menu:insert-equation')
+        refuse()
+        await show(target)
+        expect(keyDialog(target).textContent).toContain(REFUSED)
+      })
+    })
+
+    it.each([
+      ['no_key', { provider: '', hasKey: false }, 'Enable AI mode'],
+      ['keychain_read', { provider: '', hasKey: false, problem: 'keychain_read' }, 'Could not read the key from the Keychain.'],
+    ])('%s while asking: asks for a key, and the window still names the provider', async (code, state, message) => {
+      const target = await startOpen()
+      EquationService.Ask.mockImplementationOnce(async () => {
+        go = { ...go, ...state }
+        return answer({ code, forms: [] })
+      })
+      await show(target)
+      expect(keyDialog(target).textContent).toContain(message)
+      expect(dialog(target, 'Insert Equation').textContent).toContain('Your description is sent to Anthropic.')
+    })
+
+    it('names the new provider in the window when the key changes', async () => {
+      const target = await startOpen()
+      const named = () => /Your description is sent to (\w*)\./.exec(dialog(target, 'Insert Equation').textContent!)![1]
+      await send('menu:ai-mode')
+      AIKeyService.RemoveKey.mockImplementationOnce(async () => {
+        go = { ...go, provider: '', hasKey: false }
+        return ''
+      })
+      await press(target, 'Remove Key')
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(named()).toBe('Anthropic')
+      await send('menu:ai-mode')
+      const list = target.querySelector<HTMLSelectElement>('#ai-provider')!
+      list.value = 'google'
+      list.dispatchEvent(new Event('change', { bubbles: true }))
+      await saveKey(target)
+      await press(target, 'Done')
+      expect(named()).toBe('Google')
+    })
+
+    it('leaves the window alone when a quit is asked while the refused key is read', async () => {
+      const target = await startOpen()
+      await show(target)
+      let read = () => {}
+      EquationService.Ask.mockImplementationOnce(async () => answer({ code: 'refused', forms: [] }))
+      AIKeyService.State.mockImplementationOnce(
+        () => new Promise((resolve) => (read = () => resolve({ ...go, problem: 'refused' }))),
+      )
+      fill(target.querySelector<HTMLTextAreaElement>('#equation-change')!, 'flip the sign')
+      await press(target, 'Update')
+      await send('close:confirm', 'quit')
+      read()
+      await settled()
+      expect(open(target)).toEqual(['Insert Equation', 'Discard equation'])
+    })
+
+    it.each([
+      ['Keep Editing', true],
+      ['Discard', false],
+    ])('waits for a dialog that is up, then asks for the key: %s', async (choice, asks) => {
+      const target = await startOpen()
+      await show(target)
+      let read = () => {}
+      EquationService.Ask.mockImplementationOnce(async () => answer({ code: 'refused', forms: [] }))
+      AIKeyService.State.mockImplementationOnce(
+        () => new Promise((resolve) => (read = () => resolve({ ...go, problem: 'refused' }))),
+      )
+      fill(target.querySelector<HTMLTextAreaElement>('#equation-change')!, 'flip the sign')
+      await press(target, 'Update')
+      await send('close:confirm', 'quit')
+      read()
+      await settled()
+      await press(dialog(target, 'Discard equation'), choice)
+      expect(open(target)).toEqual(asks ? ['Insert Equation', 'AI mode'] : [])
+      if (asks) expect(keyDialog(target).textContent).toContain(REFUSED)
+    })
+
+    it('does not ask for the key again when a new one was saved meanwhile', async () => {
+      const target = await startOpen()
+      let refuse = () => {}
+      EquationService.Ask.mockImplementationOnce(
+        () => new Promise((resolve) => (refuse = () => resolve(answer({ code: 'refused', forms: [] })))),
+      )
+      await show(target)
+      AIKeyService.RemoveKey.mockImplementationOnce(async () => {
+        go = { ...go, provider: '', hasKey: false }
+        return ''
+      })
+      await send('menu:ai-mode')
+      await press(target, 'Remove Key')
+      await send('menu:ai-mode')
+      refuse()
+      await settled()
+      await saveKey(target)
+      await press(target, 'Done')
+      expect(open(target)).toEqual(['Insert Equation'])
+      // The request got nowhere, and only the window can say so.
+      expect(target.querySelector('#equation-failure')?.textContent).toContain(KEY_CHANGED)
+    })
+
+    // Go ignores the old key's refusal, but still answers with it.
+    it.each(['closed', 'still up'])('an old key refused after a new one was saved, AI Mode… %s: says to try again', async (when) => {
+      const target = await startOpen()
+      let refuse = () => {}
+      EquationService.Ask.mockImplementationOnce(
+        () => new Promise((resolve) => (refuse = () => resolve(answer({ code: 'refused', forms: [] })))),
+      )
+      await show(target)
+      await send('menu:ai-mode')
+      AIKeyService.RemoveKey.mockImplementationOnce(async () => {
+        go = { ...go, provider: '', hasKey: false }
+        return ''
+      })
+      await press(target, 'Remove Key')
+      await send('menu:ai-mode')
+      await saveKey(target)
+      if (when === 'closed') await press(target, 'Done')
+      refuse()
+      await settled()
+      if (when === 'still up') {
+        expect(open(target)).toEqual(['Insert Equation', 'AI mode'])
+        await press(target, 'Done')
+      }
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(target.querySelector('#equation-failure')?.textContent).toContain(KEY_CHANGED)
+      expect(box(target).value).toBe('heat equation')
+      await press(target, 'Show Equation')
+      expect(target.querySelector('#equation-failure')).toBeNull()
+      expect(target.querySelector('.equation-notes')).not.toBeNull()
+    })
+
+    it('asks for a key when the state cannot be read after a refusal', async () => {
+      const target = await startOpen()
+      EquationService.Ask.mockImplementationOnce(async () => {
+        AIKeyService.State.mockImplementationOnce(() => Promise.reject(new Error('lost')))
+        return answer({ code: 'refused', forms: [] })
+      })
+      await show(target)
+      expect(open(target)).toEqual(['Insert Equation', 'AI mode'])
+      expect(target.querySelector('#equation-failure')).toBeNull()
+      await saveKey(target)
+      expect(open(target)).toEqual(['Insert Equation'])
+    })
+
+    it('does not ask when a new key was saved after the state could not be read', async () => {
+      const target = await startOpen()
+      let refuse = () => {}
+      EquationService.Ask.mockImplementationOnce(
+        () => new Promise((resolve) => (refuse = () => resolve(answer({ code: 'refused', forms: [] })))),
+      )
+      await show(target)
+      go = { ...go, provider: '', hasKey: false }
+      AIKeyService.RemoveKey.mockImplementationOnce(async () => '')
+      await send('menu:ai-mode')
+      await press(target, 'Remove Key')
+      await send('menu:ai-mode')
+      AIKeyService.State.mockImplementationOnce(() => Promise.reject(new Error('lost')))
+      refuse()
+      await settled()
+      await saveKey(target)
+      await press(target, 'Done')
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(target.querySelector('#equation-failure')?.textContent).toContain(KEY_CHANGED)
+    })
+
+    // The menu's key dialog says what the app does with a key.
+    it.each([
+      [[], 'When you ask for an equation'],
+      [['chart'], 'your request and the data in the builder are sent'],
+    ])('from AI Mode… with builders %j', async (builders, sentence) => {
+      go = { ...go, builders, provider: '', hasKey: false }
+      const target = await start()
+      await send('menu:ai-mode')
+      expect(keyDialog(target).textContent).toContain(sentence)
+    })
+  })
+
+  describe('inserting', () => {
+    it('is one undo step, with the cursor after the block', async () => {
+      const target = await startOpen(DOC, DOC.indexOf('\n## Next'))
+      await show(target)
+      await press(target, 'Insert')
+      expect(open(target)).toEqual([])
+      const block = `$$\n${HEAT}\n$$\n\n`
+      expect(text(target)).toBe(DOC.replace('## Next', () => block + '## Next'))
+      expect(view(target).state.selection.main.head).toBe(text(target).indexOf('## Next'))
+      expect(document.activeElement).toBe(view(target).contentDOM)
+      undo(view(target))
+      expect(text(target)).toBe(DOC)
+    })
+
+    it('does not join the typing just before it in one undo step', async () => {
+      const target = await start()
+      const at = view(target).state.selection.main.head
+      view(target).dispatch({ changes: { from: at, insert: ' Very.' }, selection: { anchor: at + 6 }, userEvent: 'input.type' })
+      await send('menu:insert-equation')
+      await show(target)
+      await press(target, 'Insert')
+      undo(view(target))
+      expect(text(target)).toBe(DOC.replace('thin.', 'thin. Very.'))
+    })
+
+    it('keeps a selection, and goes after it', async () => {
+      const target = await start()
+      const from = DOC.indexOf('It is')
+      view(target).dispatch({ selection: { anchor: from + 'It is thin.'.length, head: from } })
+      await send('menu:insert-equation')
+      await show(target)
+      await press(target, 'Insert')
+      expect(text(target)).toContain('It is thin. $')
+    })
+
+    it('records what was sent and what went in', async () => {
+      const target = await startOpen()
+      expect(await paragraph(target)).toBe('It is thin.')
+      await show(target)
+      const latex = EditorView.findFromDOM(target.querySelector('.equation-builder .cm-editor')!)!
+      latex.dispatch({ changes: { from: latex.state.doc.length, insert: ' + q' } })
+      flushSync()
+      EquationService.Inserted.mockImplementationOnce(async () => {
+        // Straight after the text changes, never before.
+        expect(text(target)).toContain('+ q')
+      })
+      await press(target, 'Insert')
+      expect(EquationService.Inserted).toHaveBeenCalledExactlyOnceWith({
+        provider: 'anthropic', model: 'asked-for', answeredBy: 'answered',
+        description: 'heat equation', corrections: [], context: 'It is thin.',
+        latexGiven: HEAT, latexInserted: HEAT + ' + q', section: 'Results',
+      })
+    })
+
+    // Go normalises nothing: the editor's line breaks are not the file's.
+    it('puts it in the right place in a file with Windows line ends', async () => {
+      const crlf = DOC.replaceAll('\n', '\r\n')
+      const target = await startOpen(crlf, DOC.indexOf('It is') + 'It is thin.'.length)
+      await show(target)
+      await press(target, 'Insert')
+      expect(text(target)).toBe(DOC.replace('thin.', () => `thin. $${HEAT}$`))
+    })
+
+    it('writes nothing when the document changed, until it is as it was', async () => {
+      const target = await startOpen()
+      await show(target)
+      view(target).dispatch({ changes: { from: 0, insert: 'x' } })
+      flushSync()
+      await press(target, 'Insert')
+      expect(text(target)).toBe('x' + DOC)
+      expect(EquationService.Inserted).not.toHaveBeenCalled()
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(dialog(target, 'Insert Equation').textContent).toContain(CHANGED)
+      view(target).dispatch({ changes: { from: 0, to: 1 } })
+      flushSync()
+      expect(dialog(target, 'Insert Equation').textContent).not.toContain(CHANGED)
+      await press(target, 'Insert')
+      expect(EquationService.Inserted).toHaveBeenCalledTimes(1)
+    })
+
+    it.each([
+      ['Save As', 'new.ai.json', async () => {
+        DocumentService.SaveAs.mockResolvedValueOnce('/tmp/new.md')
+        await send('menu:save-as')
+      }],
+      ['a rename', 'moved.ai.json', () => send('document:moved', { from: '/tmp/paper.md', to: '/tmp/moved.md' })],
+    ])('goes in after %s while the window is open, naming the new record', async (_what, record, rename) => {
+      const target = await startOpen()
+      await show(target)
+      expect(target.textContent).toContain('Halmos records this in paper.ai.json')
+      await rename()
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(target.textContent).toContain(`Halmos records this in ${record}`)
+      await press(target, 'Insert')
+      expect(open(target)).toEqual([])
+      expect(text(target)).toContain(HEAT)
+      expect(EquationService.Inserted).toHaveBeenCalledTimes(1)
+    })
+
+    it('writes nothing into a clean document reloaded from disk', async () => {
+      const target = await startOpen()
+      await show(target)
+      const changed = DOC + 'More.\n'
+      await send('document:changed', { path: '/tmp/paper.md', version: 'v2', content: changed })
+      expect(text(target)).toBe(changed)
+      await press(target, 'Insert')
+      expect(text(target)).toBe(changed)
+      expect(EquationService.Inserted).not.toHaveBeenCalled()
+      expect(dialog(target, 'Insert Equation').textContent).toContain(CHANGED)
+    })
+
+    it('opens without the message of the time before', async () => {
+      const target = await startOpen()
+      await show(target)
+      view(target).dispatch({ changes: { from: 0, insert: 'x' } })
+      flushSync()
+      await press(target, 'Insert')
+      await press(target, 'Cancel')
+      await press(dialog(target, 'Discard equation'), 'Discard')
+      expect(open(target)).toEqual([])
+      await send('menu:insert-equation')
+      expect(target.textContent).not.toContain(CHANGED)
+    })
+
+    it.each([
+      ['a saved document', '/tmp/paper.md', 'paper.ai.json'],
+      ['an untitled one', '', 'the AI-use record'],
+    ])('says so when Go cannot be told of the equation in %s', async (_what, docPath, record) => {
+      let target: HTMLElement
+      if (docPath) target = await start()
+      else {
+        recents.current = []
+        target = mountApp().target
+        await settled()
+      }
+      await send('menu:insert-equation')
+      await show(target)
+      EquationService.Inserted.mockImplementationOnce(() => Promise.reject(new Error('lost')))
+      await press(target, 'Insert')
+      expect(text(target)).toContain(HEAT)
+      expect(toastText(target)).toBe(`The equation was inserted, but Halmos could not write ${record}.`)
+    })
+
+    it('says when the record could not be written', async () => {
+      const target = await start()
+      await send('record:failed', 'paper.ai.json')
+      expect(toastText(target)).toBe('The equation was inserted, but Halmos could not write paper.ai.json.')
+    })
+  })
+
+  describe('in a line of text', () => {
+    beforeEach(() => {
+      Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList
+      Range.prototype.getBoundingClientRect = () => new DOMRect()
+    })
+    const SENTENCE = 'now is the time for an equation'
+    const recorded = { description: 'heat equation', latexGiven: HEAT, latexInserted: HEAT, section: 'Results' }
+
+    it('takes a $$ typed at the end of a sentence', async () => {
+      const doc = `# Results\n\n${SENTENCE} `
+      const target = await start(doc, doc.length)
+      view(target).focus()
+      for (const char of '$$') view(target).dispatch({ ...view(target).state.replaceSelection(char), userEvent: 'input.type' })
+      flushSync()
+      await vi.waitFor(() => expect(document.querySelector('li.cm-equation-option')).not.toBeNull())
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      view(target).contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', keyCode: 9, bubbles: true, cancelable: true }))
+      await settled()
+      expect(open(target)).toEqual(['Insert Equation'])
+      // The paragraph is the one the cursor is in, without the $$.
+      expect(await paragraph(target)).toBe(SENTENCE)
+      await show(target)
+      expect(EquationService.Ask.mock.calls.at(-1)![0]).toMatchObject({ inline: true, context: SENTENCE })
+      // Drawn as it will appear in the sentence.
+      expect(target.querySelector('.equation-drawing .katex')).not.toBeNull()
+      expect(target.querySelector('.equation-drawing .katex-display')).toBeNull()
+      await press(target, 'Insert')
+      expect(text(target)).toBe(`${doc}$${HEAT}$`)
+      expect(view(target).state.selection.main.head).toBe(text(target).length)
+      expect(EquationService.Inserted).toHaveBeenCalledTimes(1)
+      expect(EquationService.Inserted.mock.calls[0][0]).toMatchObject({ ...recorded, context: SENTENCE })
+      undo(view(target))
+      expect(text(target)).toBe(`${doc}$$`)
+    })
+
+    it.each([
+      ['the end', `${SENTENCE}|`, `${SENTENCE} $${HEAT}$`],
+      ['the middle', 'now is |the time', `now is $${HEAT}$ the time`],
+      ['the start', '|now is the time', `$${HEAT}$ now is the time`],
+    ])('goes in from the menu at %s', async (_where, marked, after) => {
+      const doc = `# Results\n\n${marked.replace('|', '')}\n\nMore.\n`
+      const target = await startOpen(doc, 11 + marked.indexOf('|'))
+      expect(await paragraph(target)).toBe(marked.replace('|', ''))
+      await show(target)
+      await press(target, 'Insert')
+      expect(text(target)).toBe(`# Results\n\n${after}\n\nMore.\n`)
+      const { head } = view(target).state.selection.main
+      expect(text(target).slice(0, head).endsWith(`$${HEAT}$`)).toBe(true)
+      expect(EquationService.Inserted.mock.calls[0][0]).toMatchObject(recorded)
+      undo(view(target))
+      expect(text(target)).toBe(doc)
+    })
+
+    it('goes into a heading', async () => {
+      const target = await startOpen(DOC, DOC.indexOf('## Next') + '## Next'.length)
+      await show(target)
+      await press(target, 'Insert')
+      expect(text(target)).toBe(DOC.replace('## Next', () => `## Next $${HEAT}$`))
+      expect(EquationService.Inserted.mock.calls[0][0]).toMatchObject({ section: 'Next' })
+    })
+
+    it('is a block on an empty line', async () => {
+      const target = await startOpen(DOC, DOC.indexOf('\n## Next'))
+      await show(target)
+      expect(EquationService.Ask.mock.calls.at(-1)![0].inline).toBeUndefined()
+      expect(target.querySelector('.equation-drawing .katex-display')).not.toBeNull()
+      await press(target, 'Insert')
+      expect(text(target)).toBe(DOC.replace('## Next', () => `$$\n${HEAT}\n$$\n\n## Next`))
+    })
+
+    // Said before anything is asked, or a key added, as the request costs money.
+    it.each([
+      ['the menu', ''],
+      ['a typed $$', '$$'],
+    ])('does not open from %s after a $ that would spoil it', async (_how, typed) => {
+      // The suggestion needs a key.
+      if (!typed) go = { ...go, provider: '', hasKey: false }
+      const doc = '# Results\n\nIt costs $5 and '
+      const target = await start(doc, doc.length)
+      if (typed) {
+        view(target).focus()
+        for (const char of typed) view(target).dispatch({ ...view(target).state.replaceSelection(char), userEvent: 'input.type' })
+        flushSync()
+        await vi.waitFor(() => expect(document.querySelector('li.cm-equation-option')).not.toBeNull())
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        view(target).contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', keyCode: 9, bubbles: true, cancelable: true }))
+        await settled()
+      } else await send('menu:insert-equation')
+      expect(open(target)).toEqual([])
+      expect(toastText(target)).toBe('Another $ in this paragraph would break the equation. Write it as \\$ first.')
+      expect(text(target)).toBe(doc + typed)
+    })
+
+    it.each([
+      ['an escaped $', 'It costs \\$5 and '],
+      ['other maths', 'With $x$ and '],
+    ])('opens after %s', async (_what, line) => {
+      const doc = '# Results\n\n' + line
+      const target = await startOpen(doc, doc.length)
+      expect(open(target)).toEqual(['Insert Equation'])
+      await show(target)
+      await press(target, 'Insert')
+      expect(text(target)).toBe(`${doc}$${HEAT}$`)
+    })
+
+    // Only the LaTeX tells: the two backticks would make a code span.
+    it('puts nothing in when the LaTeX itself would be misread', async () => {
+      const doc = '# Results\n\nA ` here and '
+      const target = await startOpen(doc, doc.length)
+      EquationService.Ask.mockImplementationOnce(async () =>
+        answer({ forms: [{ latex: "\\text{`a'}", summary: '', symbols: [], changed: '' }] }))
+      await show(target)
+      await press(target, 'Insert')
+      expect(text(target)).toBe(doc)
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(EquationService.Inserted).not.toHaveBeenCalled()
+      expect(dialog(target, 'Insert Equation').textContent).toContain('would break this equation')
+    })
+  })
+
+  describe('from a typed $$', () => {
+    beforeEach(() => {
+      Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList
+      Range.prototype.getBoundingClientRect = () => new DOMRect()
+    })
+
+    const SPLIT = DOC.replace('## Next', () => '\n\n## Next')
+    const TYPED = DOC.replace('## Next', () => '$$\n\n## Next')
+    const row = () => document.querySelector('li.cm-equation-option')
+    /** Types $$ on an empty line below "It is thin.". */
+    async function typed() {
+      const target = await start(SPLIT, SPLIT.indexOf('\n\n## Next'))
+      view(target).focus()
+      for (const char of '$$') view(target).dispatch({ ...view(target).state.replaceSelection(char), userEvent: 'input.type' })
+      flushSync()
+      expect(text(target)).toBe(TYPED)
+      return target
+    }
+    /** Chooses the suggestion with Tab. */
+    async function choose(target: HTMLElement) {
+      await vi.waitFor(() => expect(row()).not.toBeNull())
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      view(target).contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', keyCode: 9, bubbles: true, cancelable: true }))
+      await settled()
+    }
+
+    it('replaces the $$ with the equation, in one undo step', async () => {
+      const target = await typed()
+      await choose(target)
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(await paragraph(target)).toBe('It is thin.')
+      await show(target)
+      await press(target, 'Insert')
+      expect(text(target)).toBe(DOC.replace('## Next', () => `$$\n${HEAT}\n$$\n\n## Next`))
+      undo(view(target))
+      expect(text(target)).toBe(TYPED)
+    })
+
+    it('leaves the $$ when the window is closed, with the cursor after it', async () => {
+      const target = await typed()
+      await choose(target)
+      await press(target, 'Cancel')
+      expect(open(target)).toEqual([])
+      expect(text(target)).toBe(TYPED)
+      expect(document.activeElement).toBe(view(target).contentDOM)
+      expect(view(target).state.selection.main.head).toBe(TYPED.indexOf('$$') + 2)
+      expect(row()).toBeNull()
+    })
+
+    it('does not open once the $$ has changed', async () => {
+      const target = await typed()
+      let read = () => {}
+      AIKeyService.State.mockImplementationOnce(() => new Promise((resolve) => (read = () => resolve({ ...go }))))
+      await choose(target)
+      const at = TYPED.indexOf('$$')
+      view(target).dispatch({ changes: { from: at, to: at + 1 } })
+      read()
+      await settled()
+      expect(open(target)).toEqual([])
+    })
+
+    it.each([
+      ['no key is stored', { provider: '', hasKey: false }],
+      ['the key was refused', { problem: 'refused' }],
+      ['the build has no AI mode', { available: false }],
+    ])('is not suggested when %s', async (_what, state) => {
+      go = { ...go, ...state }
+      await typed()
+      await new Promise((resolve) => setTimeout(resolve, 250))
+      expect(row()).toBeNull()
+    })
+  })
+
+  describe('closing', () => {
+    const building = () => DocumentService.SetBuilderOpen.mock.calls.at(-1)
+
+    it('tells Go only once there is an equation to lose', async () => {
+      const target = await startOpen()
+      expect(building()).toEqual([false])
+      await show(target)
+      expect(building()).toEqual([true])
+      await press(target, 'Insert')
+      expect(building()).toEqual([false])
+    })
+
+    it('a quit asks about the equation, then about unsaved changes', async () => {
+      const target = await start()
+      view(target).dispatch({ changes: { from: 0, insert: 'x' } })
+      flushSync()
+      await send('menu:insert-equation')
+      await show(target)
+      await send('close:confirm', 'quit')
+      const ask = dialog(target, 'Discard equation')
+      expect(ask.textContent).toContain('Discard the equation?')
+      expect(open(target)).toEqual(['Insert Equation', 'Discard equation'])
+      await press(ask, 'Keep Editing')
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(building()).toEqual([true])
+      await send('close:confirm', 'quit')
+      await press(dialog(target, 'Discard equation'), 'Discard')
+      expect(open(target)).toEqual(['Unsaved changes'])
+      expect(building()).toEqual([false])
+      expect(DocumentService.Quit).not.toHaveBeenCalled()
+    })
+
+    // The equation arrives behind the unsaved-changes dialog.
+    it.each([
+      ['Save', 'quit', []],
+      ["Don't Save", 'quit', ['Unsaved changes']],
+      ["Don't Save", 'close', ['Unsaved changes']],
+    ])('%s on %s asks about an equation that has arrived since', async (choice, how, after) => {
+      const target = await start()
+      view(target).dispatch({ changes: { from: 0, insert: 'x' } })
+      flushSync()
+      await send('menu:insert-equation')
+      let give = () => {}
+      EquationService.Ask.mockImplementationOnce(() => new Promise((resolve) => (give = () => resolve(answer()))))
+      await show(target)
+      await send('close:confirm', how)
+      expect(open(target)).toEqual(['Insert Equation', 'Unsaved changes'])
+      give()
+      await settled()
+      await press(dialog(target, 'Unsaved changes'), choice)
+      expect(open(target)).toEqual(['Insert Equation', 'Discard equation'])
+      const gone = how === 'quit' ? DocumentService.Quit : DocumentService.CloseWindow
+      expect(gone).not.toHaveBeenCalled()
+
+      // The unsaved changes are still unsaved until the author says otherwise.
+      await press(dialog(target, 'Discard equation'), 'Discard')
+      expect(open(target)).toEqual(after)
+      if (after.length) await press(dialog(target, 'Unsaved changes'), choice)
+      await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1))
+    })
+
+    /** Unsaved changes, a request the test answers, and a close or quit asked for. */
+    async function leaving(how: string) {
+      const target = await start()
+      view(target).dispatch({ changes: { from: 0, insert: 'x' } })
+      flushSync()
+      await send('menu:insert-equation')
+      let give: (extra?: Record<string, unknown>) => void = () => {}
+      EquationService.Ask.mockImplementationOnce(() => new Promise((resolve) => (give = (extra) => resolve(answer(extra)))))
+      await show(target)
+      await send('close:confirm', how)
+      expect(open(target)).toEqual(['Insert Equation', 'Unsaved changes'])
+      return { target, give, gone: how === 'quit' ? DocumentService.Quit : DocumentService.CloseWindow }
+    }
+
+    // Asking then, and Keep Editing, would leave the given-up text as saved.
+    it.each(['quit', 'close'])("does not ask once the changes are being given up: %s", async (how) => {
+      const { target, give, gone } = await leaving(how)
+      let clean = () => {}
+      DocumentService.SetDirty.mockImplementationOnce(() => new Promise<undefined>((resolve) => (clean = () => resolve(undefined))))
+      await press(dialog(target, 'Unsaved changes'), "Don't Save")
+      give()
+      await settled()
+      expect(gone).not.toHaveBeenCalled()
+      clean()
+      await settled()
+      expect(open(target)).not.toContain('Discard equation')
+      await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1))
+    })
+
+    it('has no way back once the changes are being given up', async () => {
+      const { target, gone } = await leaving('quit')
+      let clean = () => {}
+      DocumentService.SetDirty.mockImplementationOnce(() => new Promise<undefined>((resolve) => (clean = () => resolve(undefined))))
+      await press(dialog(target, 'Unsaved changes'), "Don't Save")
+      await press(dialog(target, 'Unsaved changes'), 'Cancel')
+      clean()
+      await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1))
+    })
+
+    /** Holds the giving up of the changes until the test lets it go on. */
+    async function dontSave(target: HTMLElement) {
+      let clean = () => {}
+      DocumentService.SetDirty.mockImplementationOnce(() => new Promise<undefined>((resolve) => (clean = () => resolve(undefined))))
+      await press(dialog(target, 'Unsaved changes'), "Don't Save")
+      return async () => {
+        clean()
+        await settled()
+      }
+    }
+
+    // Save, then Don't Save while it runs: the text counts as saved by then, so
+    // the save's end must not stop the way out.
+    it.each([
+      ['fails', () => Promise.reject(new Error('disk full'))],
+      ['ends in a conflict', async () => ({ conflict: true })],
+      ['is done', async () => ({ conflict: false })],
+    ])('a slow save that %s does not stop a quit without it', async (how, end) => {
+      const { target, give, gone } = await leaving('quit')
+      let finish = () => {}
+      DocumentService.Save.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve(end()))))
+      await press(dialog(target, 'Unsaved changes'), 'Save')
+      const goOn = await dontSave(target)
+      give()
+      finish()
+      await settled()
+      const asks = [...target.querySelectorAll<HTMLElement>('dialog[open]')].at(-1)!
+      if (how === 'ends in a conflict') {
+        expect(asks.getAttribute('aria-label')).not.toBe('Unsaved changes')
+        await press(asks, 'Cancel')
+      }
+      expect(open(target)).not.toContain('Discard equation')
+      await goOn()
+      await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1))
+    })
+
+    it('a Save As panel that is cancelled does not stop a quit without saving', async () => {
+      recents.current = []
+      const { target } = mountApp()
+      await settled()
+      view(target).dispatch({ changes: { from: 0, insert: 'x' } })
+      flushSync()
+      await send('close:confirm', 'quit')
+      let cancelPanel = () => {}
+      DocumentService.SaveAs.mockImplementationOnce(() => new Promise((resolve) => (cancelPanel = () => resolve(''))))
+      await press(dialog(target, 'Unsaved changes'), 'Save')
+      const goOn = await dontSave(target)
+      cancelPanel()
+      await settled()
+      await goOn()
+      await vi.waitFor(() => expect(DocumentService.Quit).toHaveBeenCalledTimes(1))
+    })
+
+    it('Cancel during a save that fails leaves the changes unsaved', async () => {
+      const { target, gone } = await leaving('quit')
+      let fail = () => {}
+      DocumentService.Save.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = () => reject(new Error('disk full')))))
+      await press(dialog(target, 'Unsaved changes'), 'Save')
+      await press(dialog(target, 'Unsaved changes'), 'Cancel')
+      fail()
+      await settled()
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(DocumentService.SetDirty.mock.calls.at(-1)).toEqual([true])
+      expect(gone).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['menu:new', null, 'close'],
+      ['menu:new', null, 'quit'],
+      ['menu:open-recent', '/tmp/other.md', 'close'],
+      ['menu:open-recent', '/tmp/other.md', 'quit'],
+    ])('%s (%s) does not carry on after a %s asked for meanwhile', async (event, data, how) => {
+      const target = await start()
+      view(target).dispatch({ changes: { from: 0, insert: 'x' } })
+      flushSync()
+      await send(event, data)
+      const goOn = await dontSave(target)
+      DocumentService.OpenPath.mockClear()
+      await send('close:confirm', how)
+      await goOn()
+      await settled()
+      expect(how === 'quit' ? DocumentService.Quit : DocumentService.CloseWindow).toHaveBeenCalledTimes(1)
+      expect(open(target)).toEqual([])
+      expect(DocumentService.OpenPath).not.toHaveBeenCalled()
+    })
+
+    // Go was told that nothing is unsaved, so it closes without asking.
+    it.each([
+      ['menu:new', null],
+      ['menu:open', null],
+      ['menu:open-recent', '/tmp/other.md'],
+    ])('%s (%s) does not carry on after the window has closed, and the next quit asks', async (event, data) => {
+      const target = await start()
+      view(target).dispatch({ changes: { from: 0, insert: 'x' } })
+      flushSync()
+      await send(event, data)
+      const goOn = await dontSave(target)
+      DocumentService.OpenPath.mockClear()
+      DocumentService.Open.mockClear()
+      await send('document:closed')
+      await goOn()
+      await settled()
+      expect(open(target)).toEqual([])
+      expect(DocumentService.OpenPath).not.toHaveBeenCalled()
+      expect(DocumentService.Open).not.toHaveBeenCalled()
+
+      view(target).dispatch({ changes: { from: 0, insert: 'y' } })
+      flushSync()
+      await send('close:confirm', 'quit')
+      expect(open(target)).toEqual(['Unsaved changes'])
+      expect(DocumentService.Quit).not.toHaveBeenCalled()
+    })
+
+    it('a close asked for while a quit goes through does not replace it', async () => {
+      const { target } = await leaving('quit')
+      const goOn = await dontSave(target)
+      await send('close:confirm', 'close')
+      await goOn()
+      await vi.waitFor(() => expect(DocumentService.Quit).toHaveBeenCalledTimes(1))
+    })
+
+    it('still quits when Go cannot be told that the changes are given up', async () => {
+      const { target, gone } = await leaving('quit')
+      DocumentService.SetDirty.mockImplementationOnce(() => Promise.reject(new Error('lost')))
+      await press(dialog(target, 'Unsaved changes'), "Don't Save")
+      await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1))
+    })
+
+    it('a quit asked for while the changes are being given up goes through too', async () => {
+      const { target, give } = await leaving('close')
+      let clean = () => {}
+      DocumentService.SetDirty.mockImplementationOnce(() => new Promise<undefined>((resolve) => (clean = () => resolve(undefined))))
+      await press(dialog(target, 'Unsaved changes'), "Don't Save")
+      give()
+      await settled()
+      await send('close:confirm', 'quit')
+      expect(open(target)).not.toContain('Discard equation')
+      await vi.waitFor(() => expect(DocumentService.Quit).toHaveBeenCalledTimes(1))
+      clean()
+    })
+
+    it('asks when the equation arrives during the save, and the document stays saved', async () => {
+      const { target, give, gone } = await leaving('quit')
+      let saved = () => {}
+      DocumentService.Save.mockImplementationOnce(() => new Promise((resolve) => (saved = () => resolve({ conflict: false }))))
+      await press(dialog(target, 'Unsaved changes'), 'Save')
+      give()
+      await settled()
+      saved()
+      await settled()
+      await press(dialog(target, 'Discard equation'), 'Keep Editing')
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(DocumentService.SetDirty.mock.calls.at(-1)).toEqual([false])
+      expect(gone).not.toHaveBeenCalled()
+    })
+
+    it('asks again about text that changed during the save', async () => {
+      const { target, gone } = await leaving('quit')
+      let saved = () => {}
+      DocumentService.Save.mockImplementationOnce(() => new Promise((resolve) => (saved = () => resolve({ conflict: false }))))
+      await press(dialog(target, 'Unsaved changes'), 'Save')
+      view(target).dispatch({ changes: { from: 0, insert: 'y' } })
+      saved()
+      await settled()
+      expect(open(target)).toEqual(['Insert Equation', 'Unsaved changes'])
+      expect(gone).not.toHaveBeenCalled()
+      await press(dialog(target, 'Unsaved changes'), 'Save')
+      await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1))
+    })
+
+    it.each(['Save', "Don't Save"])('%s does not bring up the key dialog on the way out', async (choice) => {
+      const { target, give, gone } = await leaving('quit')
+      go = { ...go, problem: 'refused' }
+      give({ code: 'refused', forms: [] })
+      await settled()
+      expect(open(target)).toEqual(['Insert Equation', 'Unsaved changes'])
+      gone.mockImplementationOnce(() => new Promise<undefined>(() => {}))
+      await press(dialog(target, 'Unsaved changes'), choice)
+      await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1))
+      await settled()
+      expect(open(target)).toEqual(['Insert Equation'])
+    })
+
+    it('Discard closes the key dialog over the window too', async () => {
+      const target = await startOpen()
+      await show(target)
+      await send('menu:ai-mode')
+      await send('close:confirm', 'close')
+      await press(dialog(target, 'Discard equation'), 'Discard')
+      expect(open(target)).toEqual([])
+      await vi.waitFor(() => expect(DocumentService.CloseWindow).toHaveBeenCalled())
+    })
+
+    it('asks nothing before an equation is shown', async () => {
+      const target = await startOpen()
+      fill(box(target), 'heat')
+      await send('close:confirm', 'quit')
+      expect(open(target)).toEqual(['Insert Equation'])
+      await vi.waitFor(() => expect(DocumentService.Quit).toHaveBeenCalled())
+    })
+
+    it('closes with the document, and stops the question', async () => {
+      const target = await startOpen()
+      EquationService.Ask.mockImplementationOnce(() => new Promise(() => {}))
+      await show(target)
+      await send('document:closed')
+      expect(open(target)).toEqual([])
+      expect(EquationService.Cancel).toHaveBeenCalled()
+      expect(building()).toEqual([false])
+    })
   })
 })

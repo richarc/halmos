@@ -365,6 +365,39 @@ func TestInsertMenuHasCrossReference(t *testing.T) {
 	}
 }
 
+// Equation… follows Table… and is a command that needs a document.
+func TestInsertMenuEquation(t *testing.T) {
+	testApp()
+	const id = "Insert › Equation…"
+	menu := application.NewMenu()
+	var emitted []string
+	cmds := newCommandSet()
+	addInsertMenu(menu, func(name string, _ ...any) { emitted = append(emitted, name) }, cmds)
+	insert := menu.ItemAt(0).GetSubmenu()
+	after := ""
+	for i := 1; insert.ItemAt(i) != nil; i++ {
+		if insert.ItemAt(i).Label() == "Equation…" {
+			after = insert.ItemAt(i - 1).Label()
+			if acc := insert.ItemAt(i).GetAccelerator(); acc != "" {
+				t.Errorf("Equation… has accelerator %q", acc)
+			}
+		}
+	}
+	if after != "Table…" {
+		t.Errorf("Equation… comes after %q, want Table…", after)
+	}
+	for _, c := range commandsOf(cmds) {
+		if c.ID == id && !c.NeedsDocument {
+			t.Error("Equation… does not need a document")
+		}
+	}
+	r := &commandRegistry{}
+	r.replace(cmds)
+	if ran := r.run(id); !ran || !reflect.DeepEqual(emitted, []string{"menu:insert-equation"}) {
+		t.Errorf("the command ran %v, emitted %v", ran, emitted)
+	}
+}
+
 // commandsOf lists a command set the way the palette would see it.
 func commandsOf(cmds *commandSet) []Command {
 	r := &commandRegistry{}
