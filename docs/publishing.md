@@ -39,13 +39,15 @@ line.
 
 Each detail comes from the frontmatter. The dialog shows what will be
 sent, and where it came from. See [Writing documents for
-Halmos](authoring.md#frontmatter-exactly-thirteen-keys) for the keys.
+Halmos](authoring.md#frontmatter-exactly-fourteen-keys) for the keys.
 
 | Detail | Comes from |
 |---|---|
 | Title | `title` |
 | Authors | `author`: names, or entries with a `name` and optionally an `orcid` |
 | Abstract | `abstract` (optional) |
+| Keywords | `keywords` (optional): a list, or one line separated by commas |
+| Topics | The dialog's list (optional) |
 | Licence | `licence` (or `license`), or the dialog's picker |
 | Language | `lang`; `en` when you do not set it |
 
@@ -81,6 +83,32 @@ Each choice has a link to the licence's own page.
 
 A `licence:` value that is not in this list is an error.
 
+### Topics and keywords
+
+Both help readers find the article, and neither is required.
+
+**Topics** come from the list Halmos Pub keeps. Each topic has a page that
+lists its articles. Open **Choose up to 3 topics** in the dialog, type to
+narrow the list, and tick the ones that fit. If none does, choose none.
+With 3 chosen, use **Remove** beside one to choose another.
+**Suggest a topic…** opens the community page, where you can ask for one
+that is missing.
+
+Your choice is not written into the document. When you publish a new
+version, the topics the article has now are already ticked. Clear them all
+and the new version has none. If the topics cannot be loaded, a new version
+waits until they can, so it does not lose them by accident. A first publish
+does not wait.
+
+**Keywords** are your own words, from the frontmatter:
+
+```markdown
+keywords: [surface code, logical readout]
+```
+
+There can be up to 10, of 60 characters or fewer each. They show on the
+article and have no page of their own.
+
 ### Contents list
 
 If the document has a contents list (`toc: true`), the dialog shows
@@ -100,6 +128,7 @@ refuse.
 - no title, no author, or no licence
 - a `licence:` or `lang:` value that is not valid, or an ORCID that is not
   valid
+- more than 10 keywords, one that is too long, or the same one twice
 - an image that is too large, cannot be read, or is not a type that can be
   published
 - an article over the size limits shown in the check
@@ -175,7 +204,7 @@ with its date and note, and the reason for a takedown with a link to the
 notice.
 
 "Edited since" compares the document's text only. It does not notice a
-changed image file or bibliography. It also cannot compare with a version
+changed image file, bibliography or choice of topics. It also cannot compare with a version
 published from another Mac.
 
 When you open a published document, Halmos asks Halmos Pub for the article's

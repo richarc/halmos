@@ -516,3 +516,95 @@ func TestArticleMakesNoRecord(t *testing.T) {
 		t.Error("reading an article made a record")
 	}
 }
+
+const topicsReply = `{"groups":[{"name":"Physics","topics":[{"id":"quantum-science","name":"Quantum science","description":"Qubits."}]},` +
+	`{"name":"Mathematics","topics":[{"id":"algebra","name":"Algebra","description":"Rings."}]}],"suggest_url":"https://www.halmoseditor.com/community"}`
+
+func articleTopicsReply(topics string) string {
+	return `{"id":"art_x","url":"https://halmos.pub/@a/p","status":"published","version":2,"versions":[]` + topics + `}`
+}
+
+func TestPublishSendsTopicsAndKeywords(t *testing.T) {
+	s, f := newPublishService(t, tokenScript(map[string][]fakeResp{"/articles": {{201, publishReply, nil}}}))
+	req := samplePublish()
+	req.Metadata.Topics, req.Metadata.Keywords = []string{"algebra"}, []string{"surface code"}
+	if res := s.Publish(req); res.Error != nil {
+		t.Fatal(res.Error)
+	}
+	md, _ := f.bodies["/articles"][0]["metadata"].(map[string]any)
+	if got, _ := json.Marshal([]any{md["topics"], md["keywords"]}); string(got) != `[["algebra"],["surface code"]]` {
+		t.Errorf("sent %s", got)
+	}
+}
+
+func TestPublishTopicsForANewArticle(t *testing.T) {
+	s, f := newPublishService(t, tokenScript(map[string][]fakeResp{"/topics": {{200, topicsReply, nil}}}))
+	got := s.PublishTopics("")
+	if got.Error != nil || len(got.Groups) != 2 || got.Groups[0].Topics[0].ID != "quantum-science" ||
+		got.SuggestURL != "https://www.halmoseditor.com/community" || got.Current == nil || len(got.Current) != 0 {
+		t.Errorf("got %+v", got)
+	}
+	if m := f.methods["/topics"]; len(m) != 1 || m[0] != "GET" {
+		t.Errorf("methods %v", m)
+	}
+}
+
+func TestPublishTopicsReadsTheArticlesOwn(t *testing.T) {
+	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/topics":         {{200, topicsReply, nil}},
+		"/articles/art_x": {{200, articleTopicsReply(`,"topics":["algebra"]`), nil}},
+	}))
+	got := s.PublishTopics("art_x")
+	if got.Error != nil || len(got.Current) != 1 || got.Current[0] != "algebra" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+// A version sent without topics loses them, so an article whose topics are
+// not known is an error and never "none".
+func TestPublishTopicsNeverGuessesNone(t *testing.T) {
+	for name, article := range map[string]fakeResp{
+		"refused":    {500, `{"error":"server_error"}`, nil},
+		"not json":   {200, `<html>`, nil},
+		"not said":   {200, articleTopicsReply(""), nil},
+		"other's id": {200, `{"id":"art_y","url":"https://halmos.pub/@a/p","status":"published","version":2,"topics":[]}`, nil},
+	} {
+		s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
+			"/topics": {{200, topicsReply, nil}}, "/articles/art_x": {article},
+		}))
+		if got := s.PublishTopics("art_x"); got.Error == nil {
+			t.Errorf("%s: got %+v", name, got)
+		}
+	}
+}
+
+func TestPublishTopicsListErrors(t *testing.T) {
+	for name, list := range map[string]fakeResp{
+		"refused": {500, "", nil}, "not json": {200, "<html>", nil}, "empty": {200, "{}", nil},
+	} {
+		s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{"/topics": {list}}))
+		if got := s.PublishTopics(""); got.Error == nil || got.Groups == nil {
+			t.Errorf("%s: got %+v", name, got)
+		}
+	}
+}
+
+func TestPublishTopicsUnknownArticleHasNone(t *testing.T) {
+	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{
+		"/topics":         {{200, topicsReply, nil}},
+		"/articles/art_x": {{404, `{"error":"not_found"}`, nil}},
+	}))
+	if got := s.PublishTopics("art_x"); got.Error != nil || len(got.Groups) != 2 || len(got.Current) != 0 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestPublishTopicsPortalWithoutTopics(t *testing.T) {
+	s, f := newPublishService(t, tokenScript(map[string][]fakeResp{}))
+	if got := s.PublishTopics("art_x"); got.Error != nil || got.Groups == nil || len(got.Groups) != 0 {
+		t.Errorf("got %+v", got)
+	}
+	if n := f.count("/articles/art_x"); n != 0 {
+		t.Errorf("%d reads of the article", n)
+	}
+}

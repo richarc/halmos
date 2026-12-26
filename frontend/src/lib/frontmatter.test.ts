@@ -313,3 +313,21 @@ describe('publishing keys', () => {
     expect(parseFrontmatter('no block').lines).toEqual({})
   })
 })
+
+describe('keywords', () => {
+  const read = (yaml: string) => parseFrontmatter(`---\n${yaml}\n---\n`)
+  it('reads a line separated by commas', () => {
+    expect(read('keywords: surface code,  logical   readout, ').keywords).toEqual(['surface code', 'logical readout'])
+  })
+  it('reads flow and block lists, keeping a comma inside an entry', () => {
+    expect(read('keywords: [moon, 2026]').keywords).toEqual(['moon', '2026'])
+    expect(read('keywords:\n  - "tides, spring"\n  - moon').keywords).toEqual(['tides, spring', 'moon'])
+  })
+  it('gives nothing for an empty key or another shape', () => {
+    expect(read('keywords:').keywords).toBeUndefined()
+    expect(read('keywords:\n  a: b').keywords).toBeUndefined()
+  })
+  it('records the line', () => {
+    expect(read('title: T\nkeywords: moon').lines.keywords).toBe(3)
+  })
+})

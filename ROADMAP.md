@@ -105,10 +105,15 @@ API key (added 2026-12-13). Every AI result is shown before it is inserted,
 and nothing is written into the document without the user accepting it. Was "Knowing what to cite" until 2026-12-04; that work is
 in "Later" below.
 
-- [ ] **Topics at publish time.** The author picks the topics an article
+- [x] **Topics at publish time.** The author picks the topics an article
       is listed under, from the site's list, and can add keywords of
       their own, which show on the article and count in the site's
-      search. Added 2026-12-04; keywords added 2026-12-25.
+      search. Added 2026-12-04; keywords added 2026-12-25. Designed
+      2026-12-26 (spec `2026-12-26-topics-at-publish`): up to 3 topics,
+      picked in the Publish dialog and not written into the document; a
+      new version starts with the article's own, and waits if they cannot
+      be loaded. Keywords are a frontmatter key, `keywords`. Built and
+      checked by hand 2026-12-26.
 - [ ] **My articles.** Account… lists the account's published articles,
       each with its address and whether the local document has changed,
       and links to the author's profile. Added 2026-12-04.

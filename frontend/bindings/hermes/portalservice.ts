@@ -85,6 +85,15 @@ export function PublishTarget(docPath: string, articleID: string): $CancellableP
 }
 
 /**
+ * PublishTopics reads the list of topics and, for an article already
+ * published, the topics it has. A version sent without topics has none, so
+ * if either read fails the answer is the error, never an empty Current.
+ */
+export function PublishTopics(articleID: string): $CancellablePromise<$models.TopicChoices> {
+    return $Call.ByID(718055350, articleID);
+}
+
+/**
  * PublishedRecord answers from this Mac's record alone, with no call, so a
  * document's status shows as it opens, offline too.
  */

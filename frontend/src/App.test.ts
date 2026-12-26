@@ -149,6 +149,11 @@ const { PortalService, SIGNED_IN } = vi.hoisted(() => {
       ReadExportImage: vi.fn(async (_docPath: string, _src: string) => ({ base64: 'iVBORw==', mime: 'image/png', error: '' })),
       Export: vi.fn(async (_path: string, _req: Record<string, unknown>) => null as Record<string, unknown> | null),
       RevealExport: vi.fn(async (_path: string) => {}),
+      PublishTopics: vi.fn(async (articleID: string) => ({
+        groups: [{ name: 'Mathematics', topics: [{ id: 'algebra', name: 'Algebra', description: 'Rings.' }] }],
+        suggestURL: '',
+        current: articleID ? ['algebra'] : [],
+      })),
       PublishTarget: vi.fn(async (_docPath: string, articleID: string) =>
         ({ kind: articleID ? 'version' : 'new', articleID, version: articleID ? 1 : 0, licence: '', url: '', originalPath: '' }) as Record<string, unknown>),
       Publish: vi.fn(async (_req: Record<string, unknown>) => ({
@@ -4220,7 +4225,9 @@ describe('publishing', () => {
     await vi.waitFor(() => expect(buttonByText(dialog(target, 'Publish')!, 'Publish Version 2')?.disabled).toBe(false))
     buttonByText(dialog(target, 'Publish')!, 'Publish Version 2')!.click()
     await vi.waitFor(() => expect(dialog(target, 'Publish')!.textContent).toContain('Published version 2'))
-    expect(PortalService.Publish.mock.calls[0][0]).toMatchObject({ articleID: 'art_old', version: 1 })
+    expect(PortalService.Publish.mock.calls[0][0]).toMatchObject({
+      articleID: 'art_old', version: 1, metadata: { topics: ['algebra'] },
+    })
     expect(DocumentService.Save).not.toHaveBeenCalled()
   })
 

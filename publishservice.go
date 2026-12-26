@@ -33,6 +33,8 @@ type PublishMetadata struct {
 	Abstract   string           `json:"abstract,omitempty"`
 	Licence    string           `json:"licence"`
 	Lang       string           `json:"lang,omitempty"`
+	Topics     []string         `json:"topics,omitempty"`
+	Keywords   []string         `json:"keywords,omitempty"`
 	References []map[string]any `json:"references,omitempty"`
 }
 
@@ -117,7 +119,32 @@ type ArticleState struct {
 	Version  int              `json:"version"`
 	Versions []ArticleVersion `json:"versions"`
 	Takedown *ArticleTakedown `json:"takedown"`
-	Error    *PortalError     `json:"error,omitempty"`
+	// Topics is nil when the answer did not say.
+	Topics []string     `json:"-"`
+	Error  *PortalError `json:"error,omitempty"`
+}
+
+// Topic is one entry of the site's list of topics (§6).
+type Topic struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+}
+
+// TopicGroup is a heading in that list, with its topics in the order to show.
+type TopicGroup struct {
+	Name   string  `json:"name"`
+	Topics []Topic `json:"topics"`
+}
+
+// TopicChoices is what the Publish dialog offers: the list, and in Current
+// the topics the article has now. No groups and no error is a portal without
+// topics.
+type TopicChoices struct {
+	Groups     []TopicGroup `json:"groups"`
+	SuggestURL string       `json:"suggestURL"`
+	Current    []string     `json:"current"`
+	Error      *PortalError `json:"error,omitempty"`
 }
 
 // publishBody is §1's and §2's body. Version is set only for §2. No slug is
@@ -158,6 +185,7 @@ type articleResponse struct {
 		Status      string `json:"status"`
 		ChangeNote  string `json:"change_note"`
 	} `json:"versions"`
+	Topics   []string `json:"topics"`
 	Takedown *struct {
 		Scope     string `json:"scope"`
 		Versions  []int  `json:"versions"`
@@ -168,7 +196,7 @@ type articleResponse struct {
 }
 
 func (r articleResponse) state() ArticleState {
-	st := ArticleState{ID: r.ID, URL: r.URL, Status: r.Status, Version: r.Version, Versions: []ArticleVersion{}}
+	st := ArticleState{ID: r.ID, URL: r.URL, Status: r.Status, Version: r.Version, Versions: []ArticleVersion{}, Topics: r.Topics}
 	for _, v := range r.Versions {
 		st.Versions = append(st.Versions, ArticleVersion{Version: v.Version, PublishedAt: v.PublishedAt, Status: v.Status, ChangeNote: v.ChangeNote})
 	}
@@ -356,6 +384,58 @@ func (s *PortalService) Article(articleID string) ArticleState {
 	}
 	s.recordStatus(st)
 	return st
+}
+
+// PublishTopics reads the list of topics and, for an article already
+// published, the topics it has. A version sent without topics has none, so
+// if either read fails the answer is the error, never an empty Current.
+func (s *PortalService) PublishTopics(articleID string) TopicChoices {
+	none := TopicChoices{Groups: []TopicGroup{}, Current: []string{}}
+	fail := func(perr *PortalError) TopicChoices {
+		c := none
+		c.Error = perr
+		return c
+	}
+	if s.auth == nil {
+		return fail(errMisconfigured())
+	}
+	data, perr := s.auth.authedDo(context.Background(), "GET", "/topics", nil, portalConvertTimeout)
+	if perr != nil {
+		if perr.Status == 404 {
+			return none
+		}
+		return fail(perr)
+	}
+	var list struct {
+		Groups     []TopicGroup `json:"groups"`
+		SuggestURL string       `json:"suggest_url"`
+	}
+	if err := json.Unmarshal(data, &list); err != nil || len(list.Groups) == 0 {
+		return fail(&PortalError{Status: 200, Code: "server_error"})
+	}
+	for i := range list.Groups {
+		if list.Groups[i].Topics == nil {
+			list.Groups[i].Topics = []Topic{}
+		}
+	}
+	out := TopicChoices{Groups: list.Groups, SuggestURL: list.SuggestURL, Current: []string{}}
+	if articleID == "" {
+		return out
+	}
+	st, perr := s.readArticle("GET", articleID)
+	switch {
+	case perr == nil:
+		// A portal that serves the list always answers topics here.
+		if st.Topics == nil {
+			return fail(&PortalError{Status: 200, Code: "server_error"})
+		}
+		out.Current = st.Topics
+	case perr.Status == 404 && perr.Code == "not_found":
+		// Not this account's article: publishing says so and offers a new one.
+	default:
+		return fail(perr)
+	}
+	return out
 }
 
 // readArticle sends a GET or DELETE on the article and reads §4's answer.

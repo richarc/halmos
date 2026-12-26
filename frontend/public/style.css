@@ -901,6 +901,23 @@ button.link-button.publish-source { padding: 0; border: 0; font-size: 12px; colo
 .publish-contents { display: flex; align-items: baseline; gap: 8px; }
 .publish-abstract { white-space: pre-line; }
 .publish-muted { color: var(--muted); }
+/* Something to do, where the line above it says where a detail is written. */
+button.link-button.publish-source.publish-action { margin-top: 4px; color: var(--accent); }
+ul.publish-topics-chosen { list-style: none; margin: 0; padding: 0; }
+.publish-topics-chosen > li { display: flex; align-items: baseline; gap: 8px; }
+.publish-topics-chosen > li > span { min-width: 0; }
+.publish-topics-chosen button.link-button.publish-action { flex: none; margin-top: 0; }
+.publish-topics > summary { cursor: pointer; }
+.publish-topics > input { width: 100%; box-sizing: border-box; margin: 8px 0; font: inherit; }
+.publish-topics-list { max-height: 260px; overflow-y: auto; border: 1px solid var(--border); padding: 4px 8px; }
+.publish-topics-list fieldset { border: 0; margin: 0 0 8px; padding: 0; min-width: 0; }
+.publish-topics-list legend { padding: 0; font-size: 12px; font-weight: 600; }
+.publish-topic { display: flex; align-items: baseline; gap: 8px; padding: 2px 0; }
+/* WebKit draws a disabled empty box like an enabled one. */
+.publish-topic:has(> input:disabled) { color: var(--muted); }
+.publish-topic > input:disabled { opacity: 0.4; }
+.publish-topic > input { flex: none; }
+.publish-topic > span { flex: 1; min-width: 0; }
 .publish-licences { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
 .publish-licence { display: flex; align-items: baseline; gap: 8px; }
 .publish-licence > input { flex: none; }

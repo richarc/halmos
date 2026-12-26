@@ -5,8 +5,9 @@
   import { untrack } from 'svelte'
   import { Browser } from '@wailsio/runtime'
   import { PortalService } from '../bindings/hermes'
-  import type { PortalError, PublishResult, PublishTarget } from '../bindings/hermes/models'
+  import type { PortalError, PublishResult, PublishTarget, TopicChoices } from '../bindings/hermes/models'
   import Dialog from './Dialog.svelte'
+  import TopicPicker from './TopicPicker.svelte'
   import { LICENCES, type LicenceId } from './lib/articleDetails'
   import type { Check } from './lib/articleChecks'
   import { blockedReason, withChosenLicence, type Prepared } from './lib/publishFlow'
@@ -24,12 +25,14 @@
     oncontents: (keep: boolean) => void
     /** `licence` is the picker's choice; null when the document sets it.
         `changeNote` is '' for a new article. */
-    onpublish: (licence: LicenceId | null, asNewArticle: boolean, changeNote: string) => Promise<PublishResult>
+    onpublish: (licence: LicenceId | null, asNewArticle: boolean, changeNote: string, topics: string[]) => Promise<PublishResult>
     onjump: (line: number) => void
+    /** The Mac's sign-in has ended: nothing can be sent until it connects. */
+    onconnect: () => void
     onclose: () => void
   }
 
-  const { open, prepared, prepareError = '', target, contents, oncontents, onpublish, onjump, onclose }: Props = $props()
+  const { open, prepared, prepareError = '', target, contents, oncontents, onpublish, onjump, onconnect, onclose }: Props = $props()
 
   let chosen = $state<LicenceId | null>(null)
   let phase = $state<'details' | 'sending' | 'done'>('details')
@@ -39,6 +42,9 @@
   let noticeURL = $state('')
   let copied = $state(false)
   let changeNote = $state('')
+  /** The site's topics and the article's own; null while they load. */
+  let choices = $state.raw<TopicChoices | null>(null)
+  let topics = $state.raw<string[]>([])
 
   // Each opening starts fresh, with the licence the last version used
   // selected; a first publish selects nothing.
@@ -56,10 +62,36 @@
         noticeURL = ''
         copied = false
         changeNote = ''
+        void loadTopics()
+      } else if (!o && wasOpen) {
+        topicsAsked++
       }
       wasOpen = o
     })
   })
+
+  // Read each time the dialog opens: another Mac may have published since.
+  // Counted, so an answer for an earlier opening is dropped.
+  let topicsAsked = 0
+  async function loadTopics() {
+    const n = ++topicsAsked
+    choices = null
+    topics = []
+    const id = target.kind === 'version' || target.kind === 'copy' ? target.articleID : ''
+    let c: TopicChoices
+    try {
+      c = await PortalService.PublishTopics(id)
+    } catch {
+      c = { groups: [], suggestURL: '', current: [], error: { status: 0, code: 'network' } }
+    }
+    if (n !== topicsAsked) return
+    if (c.error && publishMessage(c.error).offer === 'connect') {
+      onconnect()
+      return
+    }
+    choices = c
+    topics = c.current ?? []
+  }
 
   const details = $derived(prepared ? withChosenLicence(prepared.details, chosen) : null)
   const reason = $derived(blockedReason(prepared, chosen))
@@ -80,6 +112,16 @@
   })
   const licenceInfo = $derived(LICENCES.find((l) => l.id === details?.licence))
   const newVersion = $derived(target.kind === 'version' || target.kind === 'copy')
+  // A version sent without topics has none, so none is sent until the
+  // article's own are known. A new article has nothing to lose.
+  const topicsReason = $derived(
+    !newVersion || (choices && !choices.error)
+      ? ''
+      : choices
+        ? 'Load the topics to publish a new version.'
+        : 'Loading the topics…',
+  )
+  const versionBlocked = $derived(blocked || topicsReason !== '')
   const firstPublish = $derived(target.kind === 'new' || target.kind === 'unknown')
 
   const GROUP_NAMES: Record<string, string> = {
@@ -98,7 +140,7 @@
   }
 
   async function send(asNewArticle: boolean) {
-    if (blocked || !details?.licence) return
+    if ((asNewArticle ? blocked : versionBlocked) || !details?.licence) return
     const licence = details.licenceFromDocument ? null : chosen
     phase = 'sending'
     error = null
@@ -106,7 +148,7 @@
     noticeURL = ''
     let r: PublishResult
     try {
-      r = await onpublish(licence, asNewArticle, asNewArticle ? '' : changeNote)
+      r = await onpublish(licence, asNewArticle, asNewArticle ? '' : changeNote, topics)
     } catch {
       r = { id: '', url: '', versionURL: '', status: '', publishedAt: '', updatedAt: '', version: 0, removed: 0, error: { status: 0, code: 'network' } }
     }
@@ -137,6 +179,10 @@
       const d = new Date(v.publishedAt)
       if (!Number.isNaN(d.getTime())) conflictDate = d.toLocaleDateString(undefined, { dateStyle: 'long' })
     }
+  }
+
+  function suggestTopic() {
+    if (choices?.suggestURL) void PortalService.OpenPortalURL(choices.suggestURL)
   }
 
   function offerPortal() {
@@ -214,6 +260,34 @@
         {#if details.abstract}
           <dt>Abstract</dt>
           <dd class="publish-abstract">{details.abstract}{@render source('abstract', details.lines.abstract)}</dd>
+        {/if}
+        {#if details.keywords.length > 0}
+          <dt>Keywords</dt>
+          <dd>{details.keywords.join(', ')}{@render source('keywords', details.lines.keywords)}</dd>
+        {/if}
+        <!-- No groups and no error: a portal that has no topics. -->
+        {#if !choices || choices.error || (choices.groups ?? []).length > 0}
+          <dt>Topics</dt>
+          <dd>
+            {#if !choices}
+              <span class="dialog-hint">Loading the topics…</span>
+            {:else if choices.error}
+              <span role="alert">
+                {newVersion
+                  ? 'The topics could not be loaded. A new version sent without them would lose the ones the article has.'
+                  : 'The topics could not be loaded. You can publish without them and add them in a later version.'}
+              </span>
+              <button class="link-button publish-source publish-action" onclick={() => void loadTopics()}>Try Again</button>
+            {:else}
+              <TopicPicker
+                groups={choices.groups ?? []}
+                chosen={topics}
+                disabled={phase === 'sending'}
+                onchange={(t) => (topics = t)}
+                onsuggest={choices.suggestURL ? suggestTopic : undefined}
+              />
+            {/if}
+          </dd>
         {/if}
         <dt>Licence</dt>
         <dd>
@@ -308,8 +382,8 @@
   {/if}
 
   {#snippet footer()}
-    {#if phase === 'details' && blocked && !prepareError && message?.offer !== 'notice'}
-      <p class="publish-blocked" role="status">{reason}</p>
+    {#if phase === 'details' && versionBlocked && !prepareError && message?.offer !== 'notice'}
+      <p class="publish-blocked" role="status">{reason || topicsReason}</p>
     {/if}
     {#if phase === 'sending'}
       <button class="primary" disabled>Publishing…</button>
@@ -327,7 +401,7 @@
       <button class="primary" onclick={onclose}>Close</button>
     {:else if message?.offer === 'conflict'}
       <button onclick={onclose}>Cancel</button>
-      <button class="primary" disabled={blocked} onclick={() => void send(false)}>Publish as Version {target.version + 1}</button>
+      <button class="primary" disabled={versionBlocked} onclick={() => void send(false)}>Publish as Version {target.version + 1}</button>
     {:else if message?.offer === 'new_article'}
       <button onclick={onclose}>Cancel</button>
       <button class="primary" disabled={blocked} onclick={() => void send(true)}>Publish as a New Article</button>
@@ -342,15 +416,15 @@
       <button onclick={onclose}>Cancel</button>
       {#if target.kind === 'copy'}
         <button disabled={blocked} onclick={() => void send(true)}>Publish as a New Article</button>
-        <button class="primary" disabled={blocked} onclick={() => void send(false)}
+        <button class="primary" disabled={versionBlocked} onclick={() => void send(false)}
           >Publish as a New Version of '{prepared?.details.title ?? 'the article'}'</button
         >
       {:else if target.kind === 'unknown'}
         <button class="primary" disabled={blocked} onclick={() => void send(true)}>Publish as a New Article</button>
       {:else if target.kind === 'version'}
-        <button class="primary" disabled={blocked} onclick={() => void send(false)}>Publish Version {target.version + 1}</button>
+        <button class="primary" disabled={versionBlocked} onclick={() => void send(false)}>Publish Version {target.version + 1}</button>
       {:else}
-        <button class="primary" disabled={blocked} onclick={() => void send(false)}>Publish</button>
+        <button class="primary" disabled={versionBlocked} onclick={() => void send(false)}>Publish</button>
       {/if}
     {/if}
   {/snippet}
