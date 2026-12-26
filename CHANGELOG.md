@@ -39,12 +39,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Halmos checks that it can be drawn, not that it is right.
 - An equation can be corrected in words or by editing its LaTeX. After a
   correction, every part that changed is marked.
-- Typing `$$` on an empty line suggests Describe an equation… once a key is
-  saved. Tab or a click takes it; Return still starts a new line.
+- In a line of text the equation goes in at the cursor as `$…$`; on an empty
+  line it goes in as a `$$` block.
+- Typing `$$`, on an empty line or in a line of text, suggests Describe an
+  equation… once a key is saved. Tab or a click takes it; Return still starts
+  a new line.
 - From the document, only the preceding paragraph is sent to the provider,
   and only if you tick the box. The window shows the exact text. Your
   description and Halmos's fixed instructions are sent too, and the equation
-  with its corrections when you change it. An answer that cannot be drawn is
+  with its corrections when you change it. An answer that Halmos refuses is
   sent back once. The guide lists everything.
 - Halmos Editor → AI Mode… adds, replaces and removes the key, which is kept
   in the Keychain and sent only to its provider.

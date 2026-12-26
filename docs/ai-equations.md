@@ -39,11 +39,12 @@ time, and chooses the model.
 
 Put the cursor where the equation should go and choose
 **Insert → Equation…**. It is also in the command palette. It has no
-keyboard shortcut.
+keyboard shortcut. In a line of text the equation goes inside the sentence.
+On an empty line it goes on lines of its own.
 
-You can also type `$$` on an empty line. Once a key is saved, Halmos
-suggests **Describe an equation…**. Press Tab or click it to open the
-window. To write the equation by hand, keep typing: Return still starts a
+You can also type `$$`, on an empty line or in a line of text. Once a key is
+saved, Halmos suggests **Describe an equation…**. Press Tab or click it to
+open the window. To write the equation by hand, keep typing: Return still starts a
 new line, and Esc hides the suggestion.
 
 Under **Describe the equation**, write any of these:
@@ -58,7 +59,8 @@ the description, so that the model can follow your topic and notation. It is
 off each time the window opens. When you tick it, **Context: preceding
 paragraph** appears. Click that to read the exact text that will be sent. It
 is the paragraph the cursor is in, or the nearest one above it in the same
-section. If there is none, the box cannot be ticked.
+section. A `$$` you typed to open the window is left out. If there is no
+paragraph, the box cannot be ticked.
 
 Click **Show Equation**, or press Return. Shift-Return starts a new line in
 the box.
@@ -86,6 +88,9 @@ check, and are not inserted.
 While the text cannot be drawn, Halmos says "This LaTeX cannot be drawn yet"
 and you cannot insert it. Halmos also refuses LaTeX that defines commands,
 holds links, images, `\verb` or HTML commands, or is over 6,000 characters.
+Inside a sentence it also refuses a `$` (write `\$` for a dollar sign), a
+`%` comment, and what only works on lines of its own, such as `align` and
+`\tag`.
 After an edit, the model's explanation is marked "Before your edits",
 because it may no longer match.
 
@@ -100,10 +105,19 @@ description. It sends nothing.
 
 ## Insert it
 
-**Insert** puts the equation into the document as a `$$` block on lines of
-its own. One undo removes it. It has no number until you refer to it: see
-[Referring to figures, tables and
-equations](authoring.md#referring-to-figures-tables-and-equations).
+**Insert** puts the equation into the document, and one undo removes it.
+Where the cursor was decides how it goes in:
+
+- **In a line of text**, it goes in at the cursor as `$…$`, with a space
+  where the text would touch it. This works in paragraphs, lists, quotes and
+  headings.
+- **On an empty line**, it goes in as a `$$` block on lines of its own. It
+  also does beside a table, a `$$` block, `[[toc]]` or an image that is alone
+  on its line. A block has no number until you refer to it: see [Referring to
+  figures, tables and
+  equations](authoring.md#referring-to-figures-tables-and-equations).
+
+A `$$` you typed to open the window is replaced.
 
 Nothing is written into the document before you click Insert. If you cancel
 after an equation has been shown, Halmos asks "Discard the equation?" first.
@@ -117,6 +131,7 @@ do not pass through Halmos's servers.
 |---|---|
 | Your description | Every request |
 | Halmos's fixed instructions to the model | Every request |
+| Whether the equation goes inside a sentence or on lines of its own | Every request |
 | Your key, and Halmos's name and version | Every request |
 | The preceding paragraph | Every request, if you ticked the box |
 | The current LaTeX, with your edits, the change you ask for, and the corrections before it | When you click Update |
@@ -127,8 +142,8 @@ the file name or the bibliography. Comments (`<!-- … -->`) and invisible
 characters are taken out of the paragraph before you see it and before it is
 sent.
 
-If the model's answer cannot be drawn, or holds a comment (`%`) or invisible
-characters, Halmos asks once more by itself, so one click can make two
+If the model's answer cannot be drawn, or Halmos refuses it, for example for
+a comment (`%`), invisible characters or a `$` inside a sentence, Halmos asks once more by itself, so one click can make two
 requests. It never makes more than two.
 
 Halmos asks OpenAI not to store the request. What any provider keeps, and
@@ -196,7 +211,8 @@ until you quit. Repair the file, then save the document.
 | Anthropic is busy. | Try again in a minute. |
 | Anthropic could not write this equation: | The model did not know the name, or found no equation in the description. The reason follows. Spell out the terms. |
 | Anthropic returned an equation Halmos cannot draw. | Describe it differently, or in smaller parts. |
-| Put the cursor in the text to insert an equation. | The cursor is in the frontmatter, in code, in a heading or table, or inside another equation. Move it. |
+| Put the cursor in the text to insert an equation. | The cursor is in the frontmatter, in code, in a table, inside another equation, or in part of a link, image or citation. Move it. |
+| Something else in this paragraph, such as a $ sign, would break this equation. | Copy the LaTeX, write the other `$` as `\$`, and insert the equation by hand. |
 | The document changed while this window was open. | Copy the LaTeX and insert it by hand. |
 
 What you typed stays in the window, so you can try again.

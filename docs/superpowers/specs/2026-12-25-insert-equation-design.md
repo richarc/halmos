@@ -37,7 +37,8 @@ The loop is: describe, look, correct, insert. It has to be simple *(Craig)*.
 - Opening an equation already in the document for correction. It can follow
   later; it sends document content, which needs the safety design's rules
   for that. *(design call)*
-- Inline maths (`$…$`). The result is always a `$$` block. *(design call)*
+- Inline maths (`$…$`). The result is always a `$$` block. *(design call;
+  replaced 2026-12-26, see "Inserting")*
 - A personal notation note. Craig has no fixed habits; the instructions say
   standard notation for the field *(Craig)*.
 - The disclosure statement, logging of other tools, and checking whether a
@@ -73,6 +74,9 @@ Update the safety design with a dated note at each place when this is built.
   shortcut. Like the other Insert items it needs an open document, and does
   nothing while another dialog is open. *(design call)* It is refused within
   a heading or a table, which it would split *(added 2026-12-25)*.
+  *(2026-12-26)* A heading is no longer refused, as an equation goes inside
+  its line. A table still is. So is a place where `$…$` would not be read as
+  maths, such as a link's address, a citation or an image's text.
 - **Typing `$$`** on an otherwise empty line shows one suggestion at the
   cursor, "Describe an equation…", in the list citations use *(Craig)*.
   - **Tab** or a click opens the window. Return keeps its usual meaning, a
@@ -81,6 +85,10 @@ Update the safety design with a dated note at each place when this is built.
   - It appears only for an opening `$$`, never a closing one, and never in
     code or the frontmatter.
   - It appears only when a key is stored. *(Craig)*
+  - *(2026-12-26, Craig)* It also appears for a `$$` typed in a line of text,
+    when that would open maths: not when it closes a `$$` begun earlier in
+    the paragraph or another follows it, not for `\$$` or a third `$`, and
+    not in a table or maths.
 - With no key stored, the menu item opens the key dialog first, and the
   window follows once a key is accepted. *(Craig)*
 - There is no AI mode switch or default here. Opening the window is the
@@ -170,6 +178,21 @@ From the top:
 
 - The result goes in as a `$$` block on lines of its own, with a blank line
   either side where Markdown needs one, as one undo step.
+- *(2026-12-26, Craig, replacing the line above for text)* When the cursor's
+  line has text of a paragraph, list item, quote or heading, the result goes
+  in at the cursor as `$…$`, on one line, with a space where the text would
+  touch it. An otherwise empty line gets a block, and so does a place beside
+  something that is a block by itself: a `$$` block, an image alone on its
+  line, `[[toc]]` or a table. This is decided once, when the window opens,
+  and the window has no switch.
+  - An empty list item, quote or heading counts as a line of text. Before a
+    list, quote or heading mark, the equation goes after the mark. *(design
+    call)*
+  - If something else in the paragraph, such as the `$` of "$5", would keep
+    the equation from being read as maths, nothing is written and the window
+    says so. *(design call)*
+  - The paragraph read for it is the one the cursor is in, in a list or quote
+    too. A typed `$$` is not part of it.
 - Opened from a typed `$$`, it replaces that `$$`. Closing without
   inserting leaves the `$$` as typed.
 - If the document changed under the window, the place is checked again before
@@ -186,6 +209,7 @@ Halmos does not replay the model's earlier answers. *(design call)*
 | Part | When |
 |---|---|
 | Halmos's instructions | always |
+| Whether the equation goes inside a sentence or on lines of its own *(added 2026-12-26)* | always |
 | The author's description | always |
 | The preceding paragraph, stripped, marked as quoted material | while the box was ticked, on corrections too |
 | The current LaTeX, with edits by hand | on a correction |
@@ -244,6 +268,11 @@ provider SDK is added, because the client serves three providers through one
 path with fixed addresses and redirects refused. *(design call)*
 
 ## Checking the answer
+
+*(2026-12-26)* An equation inside a sentence is drawn and checked in text
+style. An unescaped `$` and a `%` comment are refused, in the model's answer
+and in edits by hand, and its lines are joined into one. What works only in
+display, such as `align` and `\tag`, fails in KaTeX.
 
 The safety design's LaTeX checks apply. In addition *(design call)*:
 
