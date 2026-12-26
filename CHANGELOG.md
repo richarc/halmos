@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   list. A new version starts with the topics the article has.
 - A new frontmatter key, `keywords`, gives the article up to 10 keywords of
   your own.
+- Account… lists your published articles, with each one's address and
+  status, and says whether its document on this Mac has been edited since.
+  Open Document opens it, and View Profile opens your page on Halmos Pub.
 - File → Unpublish… withdraws the article. Publishing again brings it back
   at the same address.
 - New frontmatter keys: `licence`, `lang` and an author's `orcid`, used

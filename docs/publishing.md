@@ -212,6 +212,31 @@ state, using your connected account. It sends the article's id and none of
 the document's text. If you are offline or not connected, the status bar
 shows what this Mac last knew.
 
+## My articles
+
+Account… in the Halmos Editor menu lists every article on the connected
+account under **My articles**, the latest update first. Each one shows its
+address, its version and date, or that it was unpublished or taken down.
+**View Profile** opens your page on Halmos Pub, once you have published
+something.
+
+Under each article is its document on this Mac:
+
+| Line | Meaning |
+|---|---|
+| paper.md: not edited since version 2 | The text is as you published it |
+| paper.md: edited since version 2 | The text has changed since |
+| paper.md: version 3 was published from another Mac | This Mac cannot compare with that version |
+| Its document is no longer at … | The file was moved, renamed or deleted, or no longer has its halmos-article line |
+| This Mac has no record of its document | It was published from another Mac |
+
+**Open Document** opens the file, and asks about unsaved changes in the one
+you have open first. If a file was moved or renamed, open it from its new
+place. After its next publish, the list finds it there.
+
+"Edited" is the same comparison as in the status bar. The list sends Halmos
+Pub nothing about your documents.
+
 ## The halmos-article line
 
 After the first publish, Halmos adds a line to the frontmatter and saves

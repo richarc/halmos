@@ -33,6 +33,14 @@ export function Article(articleID: string): $CancellablePromise<$models.ArticleS
 }
 
 /**
+ * Articles reads every article of the account's (§5) and records the status
+ * of those this Mac has a record of.
+ */
+export function Articles(): $CancellablePromise<$models.ArticleList> {
+    return $Call.ByID(964137252);
+}
+
+/**
  * CancelPairing stops polling, and any start still waiting for its code.
  * Nothing is emitted for a cancel.
  */
@@ -56,6 +64,16 @@ export function ChooseExportPath(format: string, docPath: string): $CancellableP
  */
 export function Export(path: string, req: $models.ConvertRequest): $CancellablePromise<$models.PortalError | null> {
     return $Call.ByID(3887310397, path, req);
+}
+
+/**
+ * LocalArticle finds the document an article was published from: the file
+ * this Mac's record names, if it still carries the article's id. The path
+ * comes from the record, never from the page, and is granted so that the
+ * document can be opened.
+ */
+export function LocalArticle(articleID: string): $CancellablePromise<$models.LocalArticle> {
+    return $Call.ByID(3057857380, articleID);
 }
 
 /**

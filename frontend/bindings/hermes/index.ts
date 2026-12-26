@@ -27,7 +27,9 @@ export {
 export type {
     AIState,
     AccountInfo,
+    ArticleList,
     ArticleState,
+    ArticleSummary,
     ArticleTakedown,
     ArticleVersion,
     Command,
@@ -45,6 +47,7 @@ export type {
     EquationRequest,
     EquationSymbol,
     ExportImage,
+    LocalArticle,
     PDFHeading,
     PDFOutline,
     PageFurniture,

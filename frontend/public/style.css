@@ -941,6 +941,14 @@ ul.publish-topics-chosen { list-style: none; margin: 0; padding: 0; }
 .article-versions li { display: flex; flex-wrap: wrap; gap: 0 12px; padding: 4px 0; border-bottom: 1px solid var(--border); }
 .article-note { flex: 1 0 100%; overflow-wrap: anywhere; }
 .article-versions .article-down { color: var(--cite-error-fg); }
+/* Account… → My articles: title, address, standing and document, a line each. */
+.account-dialog { width: min(560px, 90vw); max-width: none; }
+.my-articles-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.my-articles li { flex-direction: column; align-items: flex-start; gap: 2px; }
+.my-articles li > * { max-width: 100%; overflow-wrap: anywhere; text-align: left; }
+.my-articles-section button.link-button { display: inline; padding: 0; border: 0; color: var(--accent); }
+.my-articles li > span { display: flex; flex-wrap: wrap; column-gap: 8px; }
+.my-article-title { font-weight: 600; }
 .publish-result { font-size: 15px; font-weight: 600; }
 .publish-address { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 /* The alternative action (Don't Save, Discard Draft) stands apart on the

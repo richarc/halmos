@@ -161,6 +161,11 @@ const { PortalService, SIGNED_IN } = vi.hoisted(() => {
         status: 'published', publishedAt: 't', updatedAt: 't', version: 1, removed: 0,
       }) as Record<string, unknown>),
       Unpublish: vi.fn(async (id: string) => ({ id, url: '', status: 'unpublished', version: 1, versions: [], takedown: null }) as Record<string, unknown>),
+      Articles: vi.fn(async () => ({ available: true, profileURL: '', articles: [], error: null }) as Record<string, unknown>),
+      LocalArticle: vi.fn(async (_id: string) => ({
+        record: { known: false, version: 0, url: '', status: '', updatedAt: '', fingerprint: '', originalPath: '' },
+        path: '', found: false, content: '',
+      }) as Record<string, unknown>),
       PublishedRecord: vi.fn(async (_docPath: string, _id: string) =>
         ({ known: false, version: 0, url: '', status: '', updatedAt: '', fingerprint: '', originalPath: '' }) as Record<string, unknown>),
       Article: vi.fn(async (id: string) => ({ id, url: '', status: 'published', version: 1, versions: [], takedown: null }) as Record<string, unknown>),
@@ -4342,6 +4347,48 @@ describe('publishing', () => {
       } finally {
         PortalService.PublishedRecord.mockResolvedValue({ known: false, version: 0, url: '', status: '', updatedAt: '', fingerprint: '', originalPath: '' })
       }
+    })
+  })
+
+  describe('my articles', () => {
+    const summary = { id: 'art_old', title: 'Tides', url: 'https://halmos.pub/@ann/tides', status: 'published', version: 1, updatedAt: '', takedown: null }
+    async function openDocument(target: HTMLElement, path: string) {
+      PortalService.Articles.mockResolvedValueOnce({ available: true, profileURL: '', articles: [summary], error: null })
+      PortalService.LocalArticle.mockResolvedValueOnce({
+        record: { known: true, version: 1, url: '', status: 'published', updatedAt: '', fingerprint: '', originalPath: '' },
+        path, found: true, content: '# Other\n',
+      })
+      listeners['menu:account']({ data: null })
+      await vi.waitFor(() => expect(buttonByText(dialog(target, 'Halmos account')!, 'Open Document')).toBeTruthy())
+      DocumentService.OpenPath.mockClear()
+      buttonByText(dialog(target, 'Halmos account')!, 'Open Document')!.click()
+      flushSync()
+    }
+
+    it('opens an article\'s document from Account', async () => {
+      const { target } = await openPaper()
+      DocumentService.OpenPath.mockResolvedValueOnce({ path: '/tmp/other.md', content: '# Other\n' })
+      await openDocument(target, '/tmp/other.md')
+      expect(dialog(target, 'Halmos account')).toBeNull()
+      await vi.waitFor(() => expect(editorText(target)).toBe('# Other\n'))
+    })
+
+    it('asks about unsaved changes first', async () => {
+      const { target } = await openPaper()
+      EditorView.findFromDOM(target.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 0, insert: 'x' } })
+      flushSync()
+      await openDocument(target, '/tmp/other.md')
+      expect(dialog(target, 'Unsaved changes')).not.toBeNull()
+      expect(DocumentService.OpenPath).not.toHaveBeenCalled()
+    })
+
+    it('goes back to the document when it is the open one', async () => {
+      const { target } = await openPaper(DOC.replace('---\n# ', 'halmos-article: art_old\n---\n# '))
+      EditorView.findFromDOM(target.querySelector('.cm-editor')!)!.dispatch({ changes: { from: 0, insert: '' } })
+      await openDocument(target, '/tmp/paper.md')
+      expect(dialog(target, 'Halmos account')).toBeNull()
+      expect(dialog(target, 'Unsaved changes')).toBeNull()
+      expect(DocumentService.OpenPath).not.toHaveBeenCalled()
     })
   })
 
