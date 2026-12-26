@@ -124,6 +124,36 @@ type ArticleState struct {
 	Error  *PortalError `json:"error,omitempty"`
 }
 
+// ArticleSummary is one entry of the account's list of articles (§5). Title
+// is empty once Halmos has deleted the text of every version.
+type ArticleSummary struct {
+	ID        string           `json:"id"`
+	Title     string           `json:"title"`
+	URL       string           `json:"url"`
+	Status    string           `json:"status"`
+	Version   int              `json:"version"`
+	UpdatedAt string           `json:"updatedAt"`
+	Takedown  *ArticleTakedown `json:"takedown"`
+}
+
+// ArticleList is the account's articles, the latest update first. Available
+// is false for a portal without the list.
+type ArticleList struct {
+	Available  bool             `json:"available"`
+	ProfileURL string           `json:"profileURL"`
+	Articles   []ArticleSummary `json:"articles"`
+	Error      *PortalError     `json:"error,omitempty"`
+}
+
+// LocalArticle is what this Mac has of an article: its record, the path it
+// was published from and, when Found, the document's text.
+type LocalArticle struct {
+	Record  PublishedRecord `json:"record"`
+	Path    string          `json:"path"`
+	Found   bool            `json:"found"`
+	Content string          `json:"content"`
+}
+
 // Topic is one entry of the site's list of topics (§6).
 type Topic struct {
 	ID          string `json:"id"`
@@ -185,14 +215,23 @@ type articleResponse struct {
 		Status      string `json:"status"`
 		ChangeNote  string `json:"change_note"`
 	} `json:"versions"`
-	Topics   []string `json:"topics"`
-	Takedown *struct {
-		Scope     string `json:"scope"`
-		Versions  []int  `json:"versions"`
-		Grounds   string `json:"grounds"`
-		At        string `json:"at"`
-		NoticeURL string `json:"notice_url"`
-	} `json:"takedown"`
+	Topics   []string          `json:"topics"`
+	Takedown *takedownResponse `json:"takedown"`
+}
+
+type takedownResponse struct {
+	Scope     string `json:"scope"`
+	Versions  []int  `json:"versions"`
+	Grounds   string `json:"grounds"`
+	At        string `json:"at"`
+	NoticeURL string `json:"notice_url"`
+}
+
+func (t *takedownResponse) takedown() *ArticleTakedown {
+	if t == nil {
+		return nil
+	}
+	return &ArticleTakedown{Scope: t.Scope, Versions: t.Versions, Grounds: t.Grounds, At: t.At, NoticeURL: t.NoticeURL}
 }
 
 func (r articleResponse) state() ArticleState {
@@ -200,9 +239,7 @@ func (r articleResponse) state() ArticleState {
 	for _, v := range r.Versions {
 		st.Versions = append(st.Versions, ArticleVersion{Version: v.Version, PublishedAt: v.PublishedAt, Status: v.Status, ChangeNote: v.ChangeNote})
 	}
-	if t := r.Takedown; t != nil {
-		st.Takedown = &ArticleTakedown{Scope: t.Scope, Versions: t.Versions, Grounds: t.Grounds, At: t.At, NoticeURL: t.NoticeURL}
-	}
+	st.Takedown = r.Takedown.takedown()
 	return st
 }
 
@@ -274,10 +311,41 @@ func (s *PortalService) PublishedRecord(docPath, articleID string) PublishedReco
 	if !ok {
 		return PublishedRecord{}
 	}
+	out := r.published()
+	out.OriginalPath = copiedFrom(r, docPath, articleID)
+	return out
+}
+
+// published is the record as the frontend sees it, for the document it names.
+func (r articleRecord) published() PublishedRecord {
 	return PublishedRecord{
-		Known: true, Version: r.Version, URL: r.URL, Status: r.Status, UpdatedAt: r.UpdatedAt,
-		Fingerprint: r.Fingerprint, OriginalPath: copiedFrom(r, docPath, articleID),
+		Known: true, Version: r.Version, URL: r.URL, Status: r.Status, UpdatedAt: r.UpdatedAt, Fingerprint: r.Fingerprint,
 	}
+}
+
+// LocalArticle finds the document an article was published from: the file
+// this Mac's record names, if it still carries the article's id. The path
+// comes from the record, never from the page, and is granted so that the
+// document can be opened.
+func (s *PortalService) LocalArticle(articleID string) LocalArticle {
+	r, ok, err := s.articles.get(articleID)
+	if err != nil {
+		log.Printf("publish: reading the article record: %v", err)
+	}
+	if !ok {
+		return LocalArticle{}
+	}
+	out := LocalArticle{Record: r.published(), Path: r.Path}
+	if r.Path == "" {
+		return out
+	}
+	doc, err := os.ReadFile(r.Path)
+	if err != nil || frontmatterArticleID(doc) != articleID {
+		return out
+	}
+	s.access.grant(r.Path)
+	out.Found, out.Content = true, string(doc)
+	return out
 }
 
 // PublishTarget answers what publishing the document at docPath, whose
@@ -384,6 +452,53 @@ func (s *PortalService) Article(articleID string) ArticleState {
 	}
 	s.recordStatus(st)
 	return st
+}
+
+// Articles reads every article of the account's (§5) and records the status
+// of those this Mac has a record of.
+func (s *PortalService) Articles() ArticleList {
+	fail := func(perr *PortalError) ArticleList { return ArticleList{Articles: []ArticleSummary{}, Error: perr} }
+	if s.auth == nil {
+		return fail(errMisconfigured())
+	}
+	data, perr := s.auth.authedDo(context.Background(), "GET", "/articles", nil, portalConvertTimeout)
+	if perr != nil {
+		if perr.Status == 404 {
+			return fail(nil)
+		}
+		return fail(perr)
+	}
+	var list struct {
+		ProfileURL string `json:"profile_url"`
+		Articles   []struct {
+			ID        string            `json:"id"`
+			Title     string            `json:"title"`
+			URL       string            `json:"url"`
+			Status    string            `json:"status"`
+			Version   int               `json:"version"`
+			UpdatedAt string            `json:"updated_at"`
+			Takedown  *takedownResponse `json:"takedown"`
+		} `json:"articles"`
+	}
+	if err := json.Unmarshal(data, &list); err != nil || list.Articles == nil {
+		return fail(&PortalError{Status: 200, Code: "server_error"})
+	}
+	out := ArticleList{Available: true, Articles: []ArticleSummary{}}
+	if articleURLAllowed(list.ProfileURL, s.origin()) {
+		out.ProfileURL = list.ProfileURL
+	}
+	for _, a := range list.Articles {
+		if !articleIDPattern.MatchString(a.ID) || a.Version <= 0 || !articleURLAllowed(a.URL, s.origin()) {
+			return fail(&PortalError{Status: 200, Code: "server_error"})
+		}
+		out.Articles = append(out.Articles, ArticleSummary{
+			ID: a.ID, Title: a.Title, URL: a.URL, Status: a.Status, Version: a.Version, UpdatedAt: a.UpdatedAt, Takedown: a.Takedown.takedown(),
+		})
+	}
+	for _, a := range out.Articles {
+		s.recordStatus(ArticleState{ID: a.ID, Status: a.Status, Version: a.Version})
+	}
+	return out
 }
 
 // PublishTopics reads the list of topics and, for an article already

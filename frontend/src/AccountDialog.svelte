@@ -1,6 +1,8 @@
 <script lang="ts">
   import Dialog from './Dialog.svelte'
+  import MyArticles from './MyArticles.svelte'
   import type { AccountInfo } from '../bindings/hermes/models'
+  import type { OpenArticleDoc } from './lib/myArticles'
 
   interface Props {
     open: boolean
@@ -8,13 +10,16 @@
     account: AccountInfo | null
     /** Shown in place of the details when the account could not be read. */
     problem: string
+    openDoc: OpenArticleDoc | null
+    /** Open an article's document. */
+    onopendoc: (path: string) => void
     onconnect: () => void
     onsignout: () => void
     onplans: (url: string) => void
     onclose: () => void
   }
 
-  const { open, account, problem, onconnect, onsignout, onplans, onclose }: Props = $props()
+  const { open, account, problem, openDoc, onopendoc, onconnect, onsignout, onplans, onclose }: Props = $props()
 
   function seatLabel(a: AccountInfo): string {
     if (!a.seatSource) return 'No subscription'
@@ -30,7 +35,7 @@
   }
 </script>
 
-<Dialog {open} label="Halmos account" title="Halmos account" {onclose}>
+<Dialog {open} label="Halmos account" title="Halmos account" {onclose} class="account-dialog">
   {#if account === null}
     <p class="dialog-hint">Reading your account…</p>
   {:else if !account.signedIn}
@@ -46,6 +51,7 @@
       Signing out forgets the connection on this Mac. To remove the Mac from your account, sign it out on
       halmoseditor.com.
     </p>
+    {#if open && !problem}<MyArticles {openDoc} onopen={onopendoc} />{/if}
   {/if}
   {#snippet footer()}
     {#if account?.signedIn}

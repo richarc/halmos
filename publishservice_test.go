@@ -608,3 +608,109 @@ func TestPublishTopicsPortalWithoutTopics(t *testing.T) {
 		t.Errorf("%d reads of the article", n)
 	}
 }
+
+const articlesReply = `{"profile_url":"https://halmos.pub/@a","articles":[` +
+	`{"title":"Tides","id":"art_x","url":"https://halmos.pub/@a/p","status":"unpublished","version":2,"updated_at":"2026-12-12T16:30:00Z","takedown":null},` +
+	`{"title":null,"id":"art_y","url":"https://halmos.pub/@a/q","status":"taken_down","version":1,"updated_at":"u",` +
+	`"takedown":{"scope":"article","versions":[1],"grounds":"legal","at":"t","notice_url":"https://www.halmoseditor.com/n/1"}}]}`
+
+func TestArticlesReadsTheList(t *testing.T) {
+	s, f := newPublishService(t, tokenScript(map[string][]fakeResp{"/articles": {{200, articlesReply, nil}}}))
+	putRecord(t, s, "art_x", articleRecord{Path: "/docs/paper.md", Version: 2, Status: "published"})
+	got := s.Articles()
+	if got.Error != nil || !got.Available || got.ProfileURL != "https://halmos.pub/@a" || len(got.Articles) != 2 {
+		t.Fatalf("got %+v", got)
+	}
+	a, b := got.Articles[0], got.Articles[1]
+	if a.ID != "art_x" || a.Title != "Tides" || a.Status != "unpublished" || a.Version != 2 || a.UpdatedAt != "2026-12-12T16:30:00Z" || a.Takedown != nil {
+		t.Errorf("first %+v", a)
+	}
+	if b.Title != "" || b.Takedown == nil || b.Takedown.Grounds != "legal" || b.Takedown.NoticeURL != "https://www.halmoseditor.com/n/1" {
+		t.Errorf("second %+v", b)
+	}
+	if m := f.methods["/articles"]; len(m) != 1 || m[0] != "GET" {
+		t.Errorf("methods %v", m)
+	}
+	if r, _, _ := s.articles.get("art_x"); r.Status != "unpublished" || r.Version != 2 {
+		t.Errorf("record %+v", r)
+	}
+	if _, ok, _ := s.articles.get("art_y"); ok {
+		t.Error("reading the list made a record")
+	}
+}
+
+func TestArticlesNoneYet(t *testing.T) {
+	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{"/articles": {{200, `{"profile_url":null,"articles":[]}`, nil}}}))
+	if got := s.Articles(); got.Error != nil || !got.Available || got.ProfileURL != "" || got.Articles == nil || len(got.Articles) != 0 {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestArticlesPortalWithoutTheList(t *testing.T) {
+	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{}))
+	if got := s.Articles(); got.Error != nil || got.Available || got.Articles == nil {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestArticlesRefusesUntrustedAnswers(t *testing.T) {
+	entry := func(id, url, version string) string {
+		return `{"profile_url":null,"articles":[{"title":"T","id":"` + id + `","url":"` + url + `","status":"published","version":` + version + `}]}`
+	}
+	for name, reply := range map[string]string{
+		"not json":   `<html>`,
+		"no list":    `{}`,
+		"bad id":     entry("art x", "https://halmos.pub/@a/p", "1"),
+		"bad url":    entry("art_x", "https://evil.test/@a/p", "1"),
+		"no version": entry("art_x", "https://halmos.pub/@a/p", "0"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{"/articles": {{200, reply, nil}}}))
+			if got := s.Articles(); got.Error == nil || got.Error.Code != "server_error" || len(got.Articles) != 0 {
+				t.Errorf("got %+v", got)
+			}
+		})
+	}
+}
+
+func TestArticlesDropsAProfileElsewhere(t *testing.T) {
+	s, _ := newPublishService(t, tokenScript(map[string][]fakeResp{"/articles": {{200, `{"profile_url":"https://evil.test/@a","articles":[]}`, nil}}}))
+	if got := s.Articles(); got.Error != nil || got.ProfileURL != "" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestLocalArticle(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "paper.md")
+	text := "---\nhalmos-article: art_x\n---\n# Hi\n"
+	s, _ := newPublishService(t, nil)
+	if got := s.LocalArticle("art_x"); got.Record.Known || got.Found || got.Path != "" {
+		t.Errorf("no record: %+v", got)
+	}
+	putRecord(t, s, "art_x", articleRecord{Path: path, Version: 2, Fingerprint: "1-abc"})
+
+	// Gone, or another article's: where it was, but neither read nor opened.
+	for name, write := range map[string]func(){
+		"missing": func() {},
+		"other":   func() { os.WriteFile(path, []byte("---\nhalmos-article: art_y\n---\nsecret\n"), 0o644) },
+	} {
+		write()
+		got := s.LocalArticle("art_x")
+		if !got.Record.Known || got.Record.Version != 2 || got.Path != path || got.Found || got.Content != "" {
+			t.Errorf("%s: %+v", name, got)
+		}
+		if s.access.chosen(path) {
+			t.Errorf("%s: the path was granted", name)
+		}
+	}
+
+	os.WriteFile(path, []byte(text), 0o644)
+	got := s.LocalArticle("art_x")
+	if !got.Found || got.Path != path || got.Content != text || got.Record.Fingerprint != "1-abc" {
+		t.Errorf("found: %+v", got)
+	}
+	if !s.access.chosen(path) {
+		t.Error("the document cannot be opened")
+	}
+}

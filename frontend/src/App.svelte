@@ -1481,6 +1481,17 @@
     accountProblem = info.error ? messageFor(info.error, 'docx').text : ''
   }
 
+  // My articles → Open Document: as Open Recent, but the open document only
+  // needs the dialog out of its way.
+  function openArticleDocument(p: string) {
+    if (p !== path && (builderOpen || newOpen || styleFinderOpen || tutorialOpen)) {
+      toast('Close the other window first.')
+      return
+    }
+    accountOpen = false
+    if (p !== path) requestOpenRecent(p)
+  }
+
   async function signOut() {
     await PortalService.SignOut()
     account = { ...(account as AccountInfo), signedIn: false, email: '', seatSource: '', seatStatus: '', error: null }
@@ -3242,6 +3253,8 @@
     open={accountOpen}
     {account}
     problem={accountProblem}
+    openDoc={articleID && path && !articleRecord.originalPath ? { id: articleID, path, edited: articleEdited } : null}
+    onopendoc={openArticleDocument}
     onconnect={() => {
       accountOpen = false
       pendingExport = null

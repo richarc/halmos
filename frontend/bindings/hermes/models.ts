@@ -51,6 +51,17 @@ export interface AccountInfo {
 }
 
 /**
+ * ArticleList is the account's articles, the latest update first. Available
+ * is false for a portal without the list.
+ */
+export interface ArticleList {
+    "available": boolean;
+    "profileURL": string;
+    "articles": ArticleSummary[] | null;
+    "error"?: PortalError | null;
+}
+
+/**
  * ArticleState is an article as the portal holds it (§4).
  */
 export interface ArticleState {
@@ -61,6 +72,20 @@ export interface ArticleState {
     "versions": ArticleVersion[] | null;
     "takedown": ArticleTakedown | null;
     "error"?: PortalError | null;
+}
+
+/**
+ * ArticleSummary is one entry of the account's list of articles (§5). Title
+ * is empty once Halmos has deleted the text of every version.
+ */
+export interface ArticleSummary {
+    "id": string;
+    "title": string;
+    "url": string;
+    "status": string;
+    "version": number;
+    "updatedAt": string;
+    "takedown": ArticleTakedown | null;
 }
 
 /**
@@ -253,6 +278,17 @@ export interface ExportImage {
     "base64": string;
     "mime": string;
     "error": string;
+}
+
+/**
+ * LocalArticle is what this Mac has of an article: its record, the path it
+ * was published from and, when Found, the document's text.
+ */
+export interface LocalArticle {
+    "record": PublishedRecord;
+    "path": string;
+    "found": boolean;
+    "content": string;
 }
 
 /**

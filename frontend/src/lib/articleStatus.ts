@@ -28,11 +28,15 @@ export function articleFingerprint(markdown: string): string {
   return `1-${text.length.toString(36)}-${hash.toString(36)}`
 }
 
-const newerElsewhere = (record: PublishedRecord, state: ArticleState | null) =>
+const newerElsewhere = (record: PublishedRecord, state: Pick<ArticleState, 'version'> | null) =>
   record.known && state !== null && state.version > record.version
 
 /** Whether the text differs from what this Mac last published; null when it cannot be told. */
-export function editedSince(record: PublishedRecord, state: ArticleState | null, text: string): boolean | null {
+export function editedSince(
+  record: PublishedRecord,
+  state: Pick<ArticleState, 'version'> | null,
+  text: string,
+): boolean | null {
   if (!record.known || !record.fingerprint || record.originalPath || newerElsewhere(record, state)) return null
   return record.fingerprint !== articleFingerprint(text)
 }

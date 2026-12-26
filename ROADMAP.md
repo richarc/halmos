@@ -114,9 +114,11 @@ in "Later" below.
       new version starts with the article's own, and waits if they cannot
       be loaded. Keywords are a frontmatter key, `keywords`. Built and
       checked by hand 2026-12-26.
-- [ ] **My articles.** Account… lists the account's published articles,
+- [x] **My articles.** Account… lists the account's published articles,
       each with its address and whether the local document has changed,
-      and links to the author's profile. Added 2026-12-04.
+      and links to the author's profile. Added 2026-12-04. Designed and
+      built 2026-12-26 (spec `2026-12-26-my-articles`); it also opens an
+      article's document. Checked by hand 2026-12-26.
 - [x] **API keys for AI providers.** The user stores an API key for one of
       Anthropic, OpenAI and Google Gemini, one at a time, and the AI
       features below use it. With no key, they say what is needed and open the place
