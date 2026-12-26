@@ -2312,6 +2312,8 @@
     if (builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (dirty) {
       pendingAction = 'open'
+      // One may be left from an Open Recent whose save did not go through.
+      pendingRecentPath = null
       return
     }
     void doOpen()

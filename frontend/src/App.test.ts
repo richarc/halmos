@@ -3029,6 +3029,29 @@ describe("Don't Save, then New or Open", () => {
     await expectStillUnsaved(target)
   })
 
+  // The recent file asked for before must not stand in for the Open panel.
+  it.each([
+    ['fails', () => DocumentService.Save.mockRejectedValueOnce(new Error('disk full'))],
+    ['meets a change on disk', () => DocumentService.Save.mockResolvedValueOnce({ conflict: true })],
+  ])('Open shows its panel after a save for a recent file %s', async (how, arrange) => {
+    const target = await openDoc('# Results\n')
+    type(target, 'x')
+    await send('menu:open-recent', '/tmp/other.md')
+    DocumentService.OpenPath.mockClear()
+    DocumentService.Open.mockClear()
+    arrange()
+    await press(dialog(target, 'Unsaved changes'), 'Save')
+    // A conflict has a question of its own, on top.
+    const conflict = target.querySelector<HTMLElement>('dialog[aria-label="Changed on disk"][open]')
+    expect(conflict !== null).toBe(how !== 'fails')
+    if (conflict) await press(conflict, 'Cancel')
+    expect(dialog(target, 'Unsaved changes').open).toBe(false)
+    await send('menu:open')
+    await press(dialog(target, 'Unsaved changes'), "Don't Save")
+    expect(DocumentService.OpenPath).not.toHaveBeenCalled()
+    expect(DocumentService.Open).toHaveBeenCalledOnce()
+  })
+
   it('a deleted file still counts as unsaved when the Open panel is cancelled', async () => {
     const target = await openDoc('# Results\n')
     await send('document:deleted', { path: OLD })
