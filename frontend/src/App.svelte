@@ -1960,10 +1960,13 @@
     docPath: string,
     docContent: string,
     cursor: 'start' | 'end' | { from: number; to: number } = 'start',
+    givenUp: string | null = null,
   ) {
     // Before anything changes: the keeper must not read the swap from a
-    // dirty old document to a clean new one as a save of the old one.
-    drafts.reset()
+    // dirty old document to a clean new one as a save of the old one. The
+    // draft of text typed since Don't Save stays: only `givenUp` was given up.
+    if (content === givenUp) drafts.giveUp(path ?? '')
+    else drafts.reset()
     documentsOpened++
     draftWriteWarned = false
     // A swap makes any pending offer moot; the draft file stays on disk and
@@ -1991,6 +1994,9 @@
   // logged, not shown: the cost is one missed offer.
   async function offerDraft(docPath: string) {
     try {
+      // The same file can be opened again to go back to what is on disk: the
+      // draft given up for it must be gone before Go looks.
+      await drafts.settle()
       const draft: Draft = await DocumentService.RecoverDraft(docPath)
       if (!draft.found) return
       // The document may have been swapped again while we waited.
@@ -2203,6 +2209,7 @@
       pendingAction = 'new'
       return
     }
+    newGivenUp = null
     newOpen = true
   }
 
@@ -2211,6 +2218,8 @@
   // live `bibliography:` key names a `.bib` after the document's own stem,
   // which is not known until the panel has been answered.
   let newOpen = $state(false)
+  // The text given up with Don't Save to get to the dialog, null for none.
+  let newGivenUp: string | null = null
 
   async function createDocument(
     bibliography: BibliographyChoice | null,
@@ -2218,6 +2227,7 @@
     start: { starter: StarterId; pageFurniture: boolean },
   ) {
     newOpen = false
+    const givenUp = newGivenUp
     try {
       const chosen = await DocumentService.ChooseNewDocumentPath()
       if (!chosen) return // cancelled
@@ -2231,7 +2241,7 @@
       const doc = await DocumentService.CreateDocument(chosen, text, bibName, seed)
       // A starter with a title placeholder opens with it selected, so typing
       // replaces it; otherwise typing continues below the frontmatter.
-      loadDocument(doc.path, doc.content, titleSelection(doc.content) ?? 'end')
+      loadDocument(doc.path, doc.content, titleSelection(doc.content) ?? 'end', givenUp)
     } catch (err) {
       toast(`Could not create document: ${err}`)
     }
@@ -2302,16 +2312,18 @@
     if (builderOpen || newOpen || styleFinderOpen || tutorialOpen) return
     if (dirty) {
       pendingAction = 'open'
+      // One may be left from an Open Recent whose save did not go through.
+      pendingRecentPath = null
       return
     }
     void doOpen()
   }
 
-  async function doOpen() {
+  async function doOpen(givenUp: string | null = null) {
     try {
       const doc = await DocumentService.Open()
       if (!doc.path) return // cancelled
-      loadDocument(doc.path, doc.content)
+      loadDocument(doc.path, doc.content, 'start', givenUp)
     } catch (err) {
       toast(fileErrorText('open', err, 'file'))
     }
@@ -2330,10 +2342,10 @@
     void openRecent(p)
   }
 
-  async function openRecent(p: string) {
+  async function openRecent(p: string, givenUp: string | null = null) {
     try {
       const doc = await DocumentService.OpenPath(p)
-      loadDocument(doc.path, doc.content)
+      loadDocument(doc.path, doc.content, 'start', givenUp)
     } catch (err) {
       toast(fileErrorText('open', err, p))
     }
@@ -2409,14 +2421,20 @@
     pendingRecentPath = null
   }
 
-  // Set from when the author gives up the changes, or nothing is left to ask,
-  // until the document has gone. There is no way back in between: the text
+  // Set from when a close or quit gives up the changes, or has nothing left to
+  // ask, until the document has gone. There is no way back in between: the text
   // counts as saved by then, so another question could only lose it.
   let leaving = $state(false)
 
   async function confirmDiscard() {
     // Before the changes are given up: Keep Editing must keep them unsaved.
     if (leaving || askAboutBuilderFirst()) return
+    // New and Open can still be cancelled, or fail. The text stays unsaved, and
+    // its draft stays, until loadDocument puts another document in its place.
+    if (pendingAction === 'new' || pendingAction === 'open') {
+      finishPending(true)
+      return
+    }
     leaving = true
     savedContent = content // treat current text as accepted; clears dirty
     disk.gone = false
@@ -2448,18 +2466,19 @@
     const recentPath = pendingRecentPath
     pendingAction = null
     pendingRecentPath = null
-    // With no action a close or quit has overtaken this one, and leave() ends it.
+    // With no action the close or quit has already gone through.
     if (!action) return
     if (action === 'quit' || action === 'close') {
       void leave(action)
       return
     }
     leaving = false
-    if (action === 'new') newOpen = true
-    else {
-      if (recentPath) void openRecent(recentPath)
-      else void doOpen()
-    }
+    const text = givenUp ? content : null
+    if (action === 'new') {
+      newGivenUp = text
+      newOpen = true
+    } else if (recentPath) void openRecent(recentPath, text)
+    else void doOpen(text)
   }
 
   async function leave(how: 'quit' | 'close') {
@@ -2541,8 +2560,6 @@
   // reached clean — a dirty close goes through the unsaved-changes dialog
   // first — so there is nothing here to save.
   function closeDocument() {
-    // Don't Save can still be finishing for New or Open: with no action left it
-    // goes no further.
     pendingAction = null
     pendingRecentPath = null
     leaving = false

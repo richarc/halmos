@@ -136,6 +136,22 @@ describe('createDraftKeeper', () => {
     expect(s.discard).not.toHaveBeenCalled()
   })
 
+  it('giveUp drops the pending write and discards after a write in flight', async () => {
+    const s = sink()
+    const calls: string[] = []
+    s.write.mockImplementation(async () => void calls.push('write'))
+    s.discard.mockImplementation(async (p) => void calls.push('discard ' + p))
+    const k = createDraftKeeper(s, 100)
+    k.update('/old.md', 'a', true, true)
+    vi.advanceTimersByTime(100)
+    k.update('/old.md', 'ab', true, true)
+    k.giveUp('/old.md')
+    k.update('/new.md', 'fresh', false, true)
+    vi.advanceTimersByTime(1000)
+    await k.settle()
+    expect(calls).toEqual(['write', 'discard /old.md'])
+  })
+
   it('a rejected sink call does not wedge the queue', async () => {
     const s = sink()
     s.write.mockRejectedValueOnce(new Error('disk full'))

@@ -2941,6 +2941,175 @@ describe('opening a file from Finder', () => {
   })
 })
 
+// Don't Save on New or Open gives the changes up only once another document
+// has taken their place: the next step can still be cancelled, or fail.
+describe("Don't Save, then New or Open", () => {
+  const OLD = '/tmp/paper.md'
+  const settled = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    flushSync()
+  }
+  const send = async (name: string, data: unknown = null) => {
+    listeners[name]({ data })
+    flushSync()
+    await settled()
+  }
+  const view = (target: HTMLElement) => EditorView.findFromDOM(target.querySelector('.editor-pane .cm-editor')!)!
+  const type = (target: HTMLElement, insert: string) => {
+    view(target).dispatch({ changes: { from: 0, insert } })
+    flushSync()
+  }
+  const dialog = (target: HTMLElement, label: string) =>
+    target.querySelector<HTMLDialogElement>(`dialog[aria-label="${label}"]`)!
+  const press = async (root: HTMLElement, label: string) => {
+    buttonByText(root, label)!.click()
+    await settled()
+  }
+  /** Edits the open document, asks for `event` and presses Don't Save. */
+  async function dontSave(event: string, data: unknown = null) {
+    const target = await openDoc('# Results\n')
+    type(target, 'x')
+    // The recovery draft of the edits is on disk.
+    await vi.waitFor(() => expect(DocumentService.WriteDraft).toHaveBeenCalledWith(OLD, 'x# Results\n'))
+    DocumentService.SetDirty.mockClear()
+    DocumentService.DiscardDraft.mockClear()
+    DocumentService.RecoverDraft.mockClear()
+    await send(event, data)
+    await press(dialog(target, 'Unsaved changes'), "Don't Save")
+    return target
+  }
+  async function expectStillUnsaved(target: HTMLElement) {
+    await settled()
+    expect(view(target).state.doc.toString()).toBe('x# Results\n')
+    expect(DocumentService.SetDirty).not.toHaveBeenCalledWith(false)
+    expect(DocumentService.DiscardDraft).not.toHaveBeenCalled()
+    // Asked about again, not taken as saved.
+    await send('menu:open')
+    expect(dialog(target, 'Unsaved changes').open).toBe(true)
+  }
+
+  it('keeps the changes unsaved when the New dialog is cancelled', async () => {
+    const target = await dontSave('menu:new')
+    expect(dialog(target, 'New document').open).toBe(true)
+    await press(dialog(target, 'New document'), 'Cancel')
+    await expectStillUnsaved(target)
+  })
+
+  it("keeps the changes unsaved when New's save panel is cancelled", async () => {
+    const target = await dontSave('menu:new')
+    await press(dialog(target, 'New document'), 'Create…')
+    await press(dialog(target, 'New document'), 'Continue…')
+    expect(DocumentService.ChooseNewDocumentPath).toHaveBeenCalled()
+    await expectStillUnsaved(target)
+  })
+
+  it('keeps the changes unsaved when the new document cannot be made', async () => {
+    const target = await dontSave('menu:new')
+    DocumentService.ChooseNewDocumentPath.mockResolvedValueOnce('/tmp/new.md')
+    DocumentService.CreateDocument.mockRejectedValueOnce(new Error('disk full'))
+    await press(dialog(target, 'New document'), 'Create…')
+    await press(dialog(target, 'New document'), 'Continue…')
+    await expectStillUnsaved(target)
+  })
+
+  it('keeps the changes unsaved when the Open panel is cancelled', async () => {
+    const target = await dontSave('menu:open')
+    expect(DocumentService.Open).toHaveBeenCalled()
+    await expectStillUnsaved(target)
+  })
+
+  it('keeps the changes unsaved when a recent file cannot be opened', async () => {
+    const target = await openDoc('# Results\n')
+    type(target, 'x')
+    DocumentService.SetDirty.mockClear()
+    DocumentService.DiscardDraft.mockClear()
+    await send('menu:open-recent', '/tmp/gone.md')
+    DocumentService.OpenPath.mockRejectedValueOnce(new Error('not found'))
+    await press(dialog(target, 'Unsaved changes'), "Don't Save")
+    await expectStillUnsaved(target)
+  })
+
+  // The recent file asked for before must not stand in for the Open panel.
+  it.each([
+    ['fails', () => DocumentService.Save.mockRejectedValueOnce(new Error('disk full'))],
+    ['meets a change on disk', () => DocumentService.Save.mockResolvedValueOnce({ conflict: true })],
+  ])('Open shows its panel after a save for a recent file %s', async (how, arrange) => {
+    const target = await openDoc('# Results\n')
+    type(target, 'x')
+    await send('menu:open-recent', '/tmp/other.md')
+    DocumentService.OpenPath.mockClear()
+    DocumentService.Open.mockClear()
+    arrange()
+    await press(dialog(target, 'Unsaved changes'), 'Save')
+    // A conflict has a question of its own, on top.
+    const conflict = target.querySelector<HTMLElement>('dialog[aria-label="Changed on disk"][open]')
+    expect(conflict !== null).toBe(how !== 'fails')
+    if (conflict) await press(conflict, 'Cancel')
+    expect(dialog(target, 'Unsaved changes').open).toBe(false)
+    await send('menu:open')
+    await press(dialog(target, 'Unsaved changes'), "Don't Save")
+    expect(DocumentService.OpenPath).not.toHaveBeenCalled()
+    expect(DocumentService.Open).toHaveBeenCalledOnce()
+  })
+
+  it('a deleted file still counts as unsaved when the Open panel is cancelled', async () => {
+    const target = await openDoc('# Results\n')
+    await send('document:deleted', { path: OLD })
+    DocumentService.SetDirty.mockClear()
+    await send('menu:open')
+    await press(dialog(target, 'Unsaved changes'), "Don't Save")
+    await send('menu:open')
+    expect(DocumentService.SetDirty).not.toHaveBeenCalledWith(false)
+    expect(dialog(target, 'Unsaved changes').open).toBe(true)
+  })
+
+  it('gives the changes and their draft up once another file has opened', async () => {
+    DocumentService.Open.mockResolvedValueOnce({ path: '/tmp/other.md', content: '# Other\n' })
+    const target = await dontSave('menu:open')
+    await vi.waitFor(() => expect(view(target).state.doc.toString()).toBe('# Other\n'))
+    await vi.waitFor(() => expect(DocumentService.DiscardDraft).toHaveBeenCalledExactlyOnceWith(OLD))
+    expect(DocumentService.SetDirty.mock.calls.at(-1)).toEqual([false])
+  })
+
+  it('gives the changes and their draft up once a new document is made', async () => {
+    const target = await dontSave('menu:new')
+    DocumentService.ChooseNewDocumentPath.mockResolvedValueOnce('/tmp/new.md')
+    await press(dialog(target, 'New document'), 'Create…')
+    await press(dialog(target, 'New document'), 'Continue…')
+    await vi.waitFor(() => expect(DocumentService.DiscardDraft).toHaveBeenCalledExactlyOnceWith(OLD))
+    expect(DocumentService.SetDirty.mock.calls.at(-1)).toEqual([false])
+  })
+
+  // Opening the same file again is how an author goes back to what is on disk.
+  it('does not offer the draft just given up when the same file is opened again', async () => {
+    let discarded = () => {}
+    DocumentService.DiscardDraft.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (discarded = resolve)),
+    )
+    DocumentService.Open.mockResolvedValueOnce({ path: OLD, content: '# Results\n' })
+    const target = await dontSave('menu:open')
+    await vi.waitFor(() => expect(DocumentService.DiscardDraft).toHaveBeenCalledWith(OLD))
+    await settled()
+    expect(DocumentService.RecoverDraft).not.toHaveBeenCalled()
+    discarded()
+    await vi.waitFor(() => expect(DocumentService.RecoverDraft).toHaveBeenCalledWith(OLD))
+    expect(view(target).state.doc.toString()).toBe('# Results\n')
+  })
+
+  // The Open panel does not block the window, so typing can go on behind it.
+  it('keeps the draft of text typed after Don\'t Save', async () => {
+    let choose = (_doc: { path: string; content: string }) => {}
+    DocumentService.Open.mockImplementationOnce(() => new Promise((resolve) => (choose = resolve)))
+    const target = await dontSave('menu:open')
+    type(target, 'y')
+    await vi.waitFor(() => expect(DocumentService.WriteDraft).toHaveBeenCalledWith(OLD, 'yx# Results\n'))
+    choose({ path: '/tmp/other.md', content: '# Other\n' })
+    await vi.waitFor(() => expect(view(target).state.doc.toString()).toBe('# Other\n'))
+    await settled()
+    expect(DocumentService.DiscardDraft).not.toHaveBeenCalled()
+  })
+})
+
 describe('dialog titles and button order', () => {
   // Every dialog is mounted while closed (Dialog owns visibility), so its
   // title and footer are in the DOM from the start.
@@ -6363,46 +6532,46 @@ describe('insert equation', () => {
       expect(gone).not.toHaveBeenCalled()
     })
 
-    it.each([
-      ['menu:new', null, 'close'],
-      ['menu:new', null, 'quit'],
-      ['menu:open-recent', '/tmp/other.md', 'close'],
-      ['menu:open-recent', '/tmp/other.md', 'quit'],
-    ])('%s (%s) does not carry on after a %s asked for meanwhile', async (event, data, how) => {
+    // The changes are given up only when another document takes their place, so
+    // a close or quit asked for before that asks about them.
+    it.each(['close', 'quit'])('a %s from the New dialog asks about changes not yet given up', async (how) => {
       const target = await start()
       view(target).dispatch({ changes: { from: 0, insert: 'x' } })
       flushSync()
-      await send(event, data)
-      const goOn = await dontSave(target)
-      DocumentService.OpenPath.mockClear()
+      await send('menu:new')
+      await press(dialog(target, 'Unsaved changes'), "Don't Save")
+      expect(open(target)).toEqual(['New document'])
       await send('close:confirm', how)
-      await goOn()
-      await settled()
-      expect(how === 'quit' ? DocumentService.Quit : DocumentService.CloseWindow).toHaveBeenCalledTimes(1)
-      expect(open(target)).toEqual([])
-      expect(DocumentService.OpenPath).not.toHaveBeenCalled()
+      expect(open(target)).toContain('Unsaved changes')
+      const gone = how === 'quit' ? DocumentService.Quit : DocumentService.CloseWindow
+      expect(gone).not.toHaveBeenCalled()
+      await press(dialog(target, 'Unsaved changes'), 'Cancel')
+      expect(open(target)).toEqual(['New document'])
+
+      await send('close:confirm', how)
+      await press(dialog(target, 'Unsaved changes'), "Don't Save")
+      await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1))
     })
 
-    // Go was told that nothing is unsaved, so it closes without asking.
-    it.each([
-      ['menu:new', null],
-      ['menu:open', null],
-      ['menu:open-recent', '/tmp/other.md'],
-    ])('%s (%s) does not carry on after the window has closed, and the next quit asks', async (event, data) => {
+    it('a quit asked for while the Open panel is up asks about changes not yet given up', async () => {
       const target = await start()
       view(target).dispatch({ changes: { from: 0, insert: 'x' } })
       flushSync()
-      await send(event, data)
-      const goOn = await dontSave(target)
-      DocumentService.OpenPath.mockClear()
-      DocumentService.Open.mockClear()
-      await send('document:closed')
-      await goOn()
-      await settled()
-      expect(open(target)).toEqual([])
-      expect(DocumentService.OpenPath).not.toHaveBeenCalled()
-      expect(DocumentService.Open).not.toHaveBeenCalled()
+      DocumentService.Open.mockImplementationOnce(() => new Promise(() => {}))
+      await send('menu:open')
+      await press(dialog(target, 'Unsaved changes'), "Don't Save")
+      await send('close:confirm', 'quit')
+      expect(open(target)).toEqual(['Unsaved changes'])
+      expect(DocumentService.Quit).not.toHaveBeenCalled()
+      await press(dialog(target, 'Unsaved changes'), "Don't Save")
+      await vi.waitFor(() => expect(DocumentService.Quit).toHaveBeenCalledTimes(1))
+    })
 
+    it('a quit asks about new text after a close without saving', async () => {
+      const { target, gone } = await leaving('close')
+      await press(dialog(target, 'Unsaved changes'), "Don't Save")
+      await vi.waitFor(() => expect(gone).toHaveBeenCalledTimes(1))
+      await send('document:closed')
       view(target).dispatch({ changes: { from: 0, insert: 'y' } })
       flushSync()
       await send('close:confirm', 'quit')
