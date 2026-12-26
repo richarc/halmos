@@ -12,7 +12,7 @@ for producing a Halmos document.
 
 ---
 
-## Frontmatter: exactly thirteen keys
+## Frontmatter: exactly fourteen keys
 
 ```markdown
 ---
@@ -34,12 +34,13 @@ toc: true
 toc-depth: 3
 licence: CC-BY-4.0
 lang: en
+keywords: [winter wheat, late nitrogen, light soils]
 ---
 ```
 
 `title`, `author`, `date`, `abstract`, `bibliography`, `csl`, `toc`,
-`toc-depth`, `header`, `footer`, `licence`, `lang` and `halmos-article` are the
-**only** keys Halmos reads. All are optional. The bibliography path is
+`toc-depth`, `header`, `footer`, `licence`, `lang`, `keywords` and
+`halmos-article` are the **only** keys Halmos reads. All are optional. The bibliography path is
 resolved relative to the document, so the `.bib` normally sits beside it;
 `toc` and `toc-depth` are described under
 [A table of contents](#a-table-of-contents) below. `header` and `footer` are
@@ -77,11 +78,15 @@ yourself when you want one.
   abstract, not with the body's. A heading in it does not appear in the
   contents list.
 
-- `licence` (or `license`) and `lang` are read by File → Publish… only.
+- `licence` (or `license`), `lang` and `keywords` are read by File → Publish…
+  only.
   `licence` is one of `CC-BY-4.0`, `CC-BY-SA-4.0`, `CC-BY-NC-4.0`,
   `CC-BY-NC-SA-4.0`, `CC-BY-ND-4.0`, `CC-BY-NC-ND-4.0`, `CC0-1.0` or
   `all-rights-reserved`; without it, the Publish dialog asks. `lang` is a
   language tag such as `en` or `fr-CA`; the article is `en` without it.
+  `keywords` is a list, or one line separated by commas: up to 10, of 60
+  characters or fewer each, no two the same. They show on the article.
+  Topics are not a key: the author picks those in the Publish dialog.
 - `halmos-article` is written by Halmos after the first publish
   (`halmos-article: art_…`). It links the file to its article. Keep it, and
   do not edit it. See [Publishing an article](publishing.md).

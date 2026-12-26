@@ -1,4 +1,4 @@
-import { isMap, isScalar, parseDocument, Scalar } from 'yaml'
+import { isMap, isScalar, isSeq, parseDocument, Scalar } from 'yaml'
 
 // The reference formatting keys (lib/styleOptions.ts). Listed here as
 // literals, not imported, so this module stays free of DOM code; a test
@@ -51,9 +51,11 @@ export interface Frontmatter {
   /** Publishing: from `licence` or `license` (`licence` wins), `lang`, and the id Publish writes back. */
   licence?: string
   lang?: string
+  /** Publishing: the author's own words, spaces tidied and empty ones dropped. */
+  keywords?: string[]
   'halmos-article'?: string
   /** 1-based document line of each top-level key, `{}` without frontmatter. */
-  lines: Partial<Record<'title' | 'author' | 'abstract' | 'date' | 'licence' | 'lang', number>>
+  lines: Partial<Record<'title' | 'author' | 'abstract' | 'date' | 'licence' | 'lang' | 'keywords', number>>
   /**
    * 1-based line of the original document on which `body` starts. The renderer
    * passes markdown-it only the body, so its line numbers are body-relative;
@@ -96,7 +98,7 @@ export function parseFrontmatter(markdown: string): Frontmatter {
     bodyStartLine: match[0].split('\n').length,
     lines: {},
   }
-  const lineKeys: readonly string[] = ['title', 'author', 'abstract', 'date', 'licence', 'lang']
+  const lineKeys: readonly string[] = ['title', 'author', 'abstract', 'date', 'licence', 'lang', 'keywords']
   const blockLines = (match[1] ?? '').split(/\r?\n/)
   let altLicence: string | undefined
   let articleSeen = false
@@ -137,7 +139,7 @@ export function hasTitleBlock(fm: Pick<Frontmatter, 'title' | 'authors' | 'date'
 }
 
 /**
- * Reads title, author, date and abstract from the block as YAML. The six keys
+ * Reads title, author, date, abstract and keywords from the block as YAML. The six keys
  * above stay on the line parser, which accepts text that is not valid YAML
  * (`footer: Page {page}: draft`); a block that does not parse as YAML loses
  * only this metadata. The `core` schema keeps `date: 2026-10-26` a string.
@@ -174,6 +176,18 @@ function readMetadata(text: string, out: Frontmatter): void {
     authors.push(entry)
   }
   if (authors.length) out.authors = authors
+
+  // Pandoc's key: a list, or one line separated by commas.
+  const words = doc.get('keywords', true)
+  const word = (n: unknown): string => {
+    if (!isScalar(n)) return ''
+    if (typeof n.value === 'string') return n.value
+    return typeof n.value === 'number' && n.range ? text.slice(n.range[0], n.range[1]) : ''
+  }
+  const keywords = (isSeq(words) ? words.items.map(word) : word(words).split(','))
+    .map((k) => k.replace(/\s+/g, ' ').trim())
+    .filter((k) => k !== '')
+  if (keywords.length) out.keywords = keywords
 
   const node = doc.get('abstract', true)
   if (isScalar(node) && typeof node.value === 'string' && (node.value as string).trim()) {

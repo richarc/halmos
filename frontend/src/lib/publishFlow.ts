@@ -53,17 +53,20 @@ export function publishRequest(
   version: number,
   /** What changed, for a new version; a new article has none. */
   changeNote = '',
+  /** Ids from the site's list; for a version, all it is to have. */
+  topics: string[] = [],
 ): PublishRequest | null {
   if (blockingProblems(p, chosen) > 0) return null
   const metadata = toMetadata(withChosenLicence(p.details, chosen))
   if (!metadata) return null
+  const references = p.built.references as unknown as PublishRequest['metadata']['references']
   return {
     docPath: p.docPath,
     articleID,
     version,
     html: p.built.html,
     images: p.built.images,
-    metadata: { ...metadata, references: p.built.references as unknown as PublishRequest['metadata']['references'] },
+    metadata: { ...metadata, ...(topics.length > 0 ? { topics } : {}), references },
     changeNote: articleID ? changeNote.trim() : '',
     fingerprint: articleFingerprint(p.source),
   }

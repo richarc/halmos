@@ -71,10 +71,11 @@ export interface ArticleMetadata {
   abstract?: string
   licence: LicenceId
   lang: string
+  keywords?: string[]
 }
 
 export interface DetailProblem {
-  field: 'title' | 'authors' | 'orcid' | 'abstract' | 'licence' | 'lang'
+  field: 'title' | 'authors' | 'orcid' | 'abstract' | 'licence' | 'lang' | 'keywords'
   message: string
   line?: number
 }
@@ -86,6 +87,7 @@ export interface ArticleDetails {
   licence: LicenceId | null
   licenceFromDocument: boolean
   lang: string
+  keywords: string[]
   hasDate: boolean
   lines: Frontmatter['lines']
   errors: DetailProblem[]
@@ -96,6 +98,8 @@ const AUTHORS_MAX = 50
 const NAME_MAX = 200
 const ABSTRACT_MAX = 3000
 const LANG_MAX_BYTES = 35
+const KEYWORDS_MAX = 10
+const KEYWORD_MAX = 60
 
 export function codePoints(s: string): number {
   let n = 0
@@ -205,6 +209,21 @@ export function readArticleDetails(fm: Frontmatter, chosenLicence: LicenceId | n
     problem('lang', `"${lang}" is not a language tag. Use a form like en or fr-CA.`, lines.lang)
   }
 
+  const keywords = fm.keywords ?? []
+  if (keywords.length > KEYWORDS_MAX) {
+    problem('keywords', `Use ${KEYWORDS_MAX} keywords or fewer.`, lines.keywords)
+  }
+  const seen = new Set<string>()
+  for (const k of keywords) {
+    if (codePoints(k) > KEYWORD_MAX) {
+      problem('keywords', `Shorten the keyword "${[...k].slice(0, 20).join('')}…" to ${KEYWORD_MAX} characters or fewer.`, lines.keywords)
+    }
+    if (seen.has(k.toLowerCase())) {
+      problem('keywords', `The keyword "${k}" is there twice.`, lines.keywords)
+    }
+    seen.add(k.toLowerCase())
+  }
+
   return {
     title: title === '' ? null : title,
     authors,
@@ -212,6 +231,7 @@ export function readArticleDetails(fm: Frontmatter, chosenLicence: LicenceId | n
     licence,
     licenceFromDocument,
     lang,
+    keywords,
     hasDate: fm.date !== undefined && fm.date !== '',
     lines,
     errors,
@@ -227,5 +247,6 @@ export function toMetadata(d: ArticleDetails): ArticleMetadata | null {
     lang: d.lang,
   }
   if (d.abstract !== null) meta.abstract = d.abstract
+  if (d.keywords.length > 0) meta.keywords = d.keywords
   return meta
 }

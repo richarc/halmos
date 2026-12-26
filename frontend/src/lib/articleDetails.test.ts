@@ -173,3 +173,24 @@ describe('toMetadata', () => {
     expect(readArticleDetails(fm(), 'CC0-1.0').hasDate).toBe(false)
   })
 })
+
+describe('keywords', () => {
+  const read = (keywords: string[]) =>
+    readArticleDetails(fm({ keywords, lines: { keywords: 7 } }), 'CC0-1.0')
+  it('allows ten and refuses eleven, with the line', () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => `k${i}`)
+    expect(fields(read(many(10)))).not.toContain('keywords')
+    expect(read(many(11)).errors).toContainEqual(expect.objectContaining({ field: 'keywords', line: 7 }))
+  })
+  it('limits one to 60 code points', () => {
+    expect(fields(read(['😀'.repeat(60)]))).not.toContain('keywords')
+    expect(fields(read(['😀'.repeat(61)]))).toContain('keywords')
+  })
+  it('refuses two that differ only in capitals', () => {
+    expect(fields(read(['moon', 'Moon']))).toContain('keywords')
+  })
+  it('are sent only when there are some', () => {
+    expect(toMetadata(read(['moon']))?.keywords).toEqual(['moon'])
+    expect(toMetadata(read([]))).not.toHaveProperty('keywords')
+  })
+})

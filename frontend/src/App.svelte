@@ -1634,7 +1634,7 @@
   $effect(() => () => preparePublishSoon.cancel())
 
   // `licence` is the picker's choice, null when the document sets one.
-  async function sendPublish(licence: LicenceId | null, asNewArticle: boolean, changeNote: string): Promise<PublishResult> {
+  async function sendPublish(licence: LicenceId | null, asNewArticle: boolean, changeNote: string, topics: string[]): Promise<PublishResult> {
     preparePublishSoon.cancel()
     // Only the build the author saw is sent. If the text changed since, the
     // new build is shown instead, and Publish is pressed again.
@@ -1645,7 +1645,7 @@
       p = null
     }
     const t = publishTarget
-    const req = p && publishRequest(p, licence, asNewArticle ? '' : t.articleID, asNewArticle ? 0 : t.version, changeNote)
+    const req = p && publishRequest(p, licence, asNewArticle ? '' : t.articleID, asNewArticle ? 0 : t.version, changeNote, topics)
     if (!req) {
       return {
         id: '', url: '', versionURL: '', status: '', publishedAt: '', updatedAt: '', version: 0, removed: 0,
@@ -3214,6 +3214,11 @@
     oncontents={(keep) => void setPublishContents(keep)}
     onpublish={sendPublish}
     onjump={jumpToLine}
+    onconnect={() => {
+      closePublish()
+      pendingExport = 'publish'
+      connectState = { kind: 'ask' }
+    }}
     onclose={closePublish}
   />
 

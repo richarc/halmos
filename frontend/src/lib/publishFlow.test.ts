@@ -98,6 +98,11 @@ describe('publishRequest', () => {
     expect(publishRequest(prepared(), 'CC-BY-4.0', '', 0, 'Fixed Table 1')?.changeNote).toBe('')
   })
 
+  it('carries the topics when some are chosen', () => {
+    expect(publishRequest(prepared(), 'CC-BY-4.0', 'art_1', 3, '', ['algebra'])?.metadata.topics).toEqual(['algebra'])
+    expect(publishRequest(prepared(), 'CC-BY-4.0', 'art_1', 3)?.metadata).not.toHaveProperty('topics')
+  })
+
   it('is null while anything blocks', () => {
     expect(publishRequest(prepared(), null, '', 0)).toBeNull()
     const p = prepared(DOC, { checks: [{ kind: 'unsaved', level: 'error', label: 'Save' }] })

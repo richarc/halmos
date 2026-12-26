@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The toolbar has a Publish… button, beside Export PDF….
 - The Publish dialog can leave the document's contents list out of the
   article, whose page has an outline of its own.
+- The Publish dialog lists an article under up to 3 topics from Halmos Pub's
+  list. A new version starts with the topics the article has.
+- A new frontmatter key, `keywords`, gives the article up to 10 keywords of
+  your own.
 - File → Unpublish… withdraws the article. Publishing again brings it back
   at the same address.
 - New frontmatter keys: `licence`, `lang` and an author's `orcid`, used

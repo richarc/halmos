@@ -358,6 +358,8 @@ export interface PublishMetadata {
     "abstract"?: string;
     "licence": string;
     "lang"?: string;
+    "topics"?: string[] | null;
+    "keywords"?: string[] | null;
     "references"?: ({ [_ in string]?: any } | null)[] | null;
 }
 
@@ -546,6 +548,35 @@ export interface StyleText {
     "xml": string;
     "title": string;
     "error": string;
+}
+
+/**
+ * Topic is one entry of the site's list of topics (§6).
+ */
+export interface Topic {
+    "id": string;
+    "name": string;
+    "description": string;
+}
+
+/**
+ * TopicChoices is what the Publish dialog offers: the list, and in Current
+ * the topics the article has now. No groups and no error is a portal without
+ * topics.
+ */
+export interface TopicChoices {
+    "groups": TopicGroup[] | null;
+    "suggestURL": string;
+    "current": string[] | null;
+    "error"?: PortalError | null;
+}
+
+/**
+ * TopicGroup is a heading in that list, with its topics in the order to show.
+ */
+export interface TopicGroup {
+    "name": string;
+    "topics": Topic[] | null;
 }
 
 /**
