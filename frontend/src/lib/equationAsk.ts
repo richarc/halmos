@@ -48,7 +48,7 @@ export async function askEquation(
     const forms: ShownForm[] = []
     let error = ''
     for (const { latex, summary, changed, symbols } of answer.forms ?? []) {
-      const checked = checkAnswer(latex, comments)
+      const checked = checkAnswer(latex, comments, request.inline)
       if (!checked.ok) {
         error ||= checked.error
         continue

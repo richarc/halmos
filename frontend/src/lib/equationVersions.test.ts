@@ -44,4 +44,12 @@ describe('equation versions', () => {
     })
     expect(equationResult(editedVersion(v, ''), asked)).toBeNull()
   })
+
+  it('keeps an equation inside a sentence to its rules, through edits and corrections', () => {
+    const v = editedVersion(firstVersion(form('a'), by), 'a\n+ b', true)
+    expect(v.latex).toBe('a + b')
+    expect(v.html).not.toContain('katex-display')
+    expect(editedVersion(v, 'a % b', true).latex).toBeNull()
+    expect(updateRequest(v, { ...asked, inline: true }, 'more').inline).toBe(true)
+  })
 })

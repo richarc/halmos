@@ -40,10 +40,12 @@ const (
 )
 
 // EquationRequest is what one click sends. Latex and Corrections, the new one
-// last, are set on a correction; Failed and FailedError on a retry.
+// last, are set on a correction; Failed and FailedError on a retry. Inline is
+// for an equation inside a sentence.
 type EquationRequest struct {
 	Description string   `json:"description"`
 	Context     string   `json:"context"`
+	Inline      bool     `json:"inline,omitempty"`
 	Latex       string   `json:"latex"`
 	Corrections []string `json:"corrections"`
 	Failed      string   `json:"failed"`
@@ -163,12 +165,16 @@ func (r EquationRequest) message() (string, error) {
 	m := struct {
 		Description string   `json:"description,omitempty"`
 		Background  string   `json:"background,omitempty"`
+		Placement   string   `json:"placement"`
 		Latex       string   `json:"current_latex,omitempty"`
 		Earlier     []string `json:"earlier_corrections,omitempty"`
 		Correction  string   `json:"correction,omitempty"`
 		Failed      string   `json:"failed_latex,omitempty"`
 		FailedError string   `json:"katex_error,omitempty"`
-	}{Description: r.Description, Background: r.Context, Latex: r.Latex, Failed: r.Failed, FailedError: r.FailedError}
+	}{Description: r.Description, Background: r.Context, Placement: "on lines of its own", Latex: r.Latex, Failed: r.Failed, FailedError: r.FailedError}
+	if r.Inline {
+		m.Placement = "inside a sentence"
+	}
 	if n := len(r.Corrections); n > 0 {
 		m.Earlier, m.Correction = r.Corrections[:n-1], r.Corrections[n-1]
 	}

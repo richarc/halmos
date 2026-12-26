@@ -45,6 +45,8 @@ type listedEquation struct {
 	Correction  string `json:"correction"`
 	Expected    string `json:"expected"`
 	Source      string `json:"source"`
+	// Inline is for an equation inside a sentence.
+	Inline bool `json:"inline"`
 }
 
 func readEquationList() ([]listedEquation, error) {
@@ -86,7 +88,7 @@ func runEquationList(c *aiClient, getenv func(string) string, dir string) (strin
 	report := fmt.Sprintf("# Equations from %s\n\nModel asked for: %s\n", k.Provider, c.providers[k.Provider].model)
 	var failed []error
 	for _, e := range list {
-		req := EquationRequest{Description: e.Description}
+		req := EquationRequest{Description: e.Description, Inline: e.Inline}
 		if e.Correction != "" {
 			req.Latex, req.Corrections = e.Latex, []string{e.Correction}
 		}
@@ -131,10 +133,13 @@ func equationSection(e listedEquation, a EquationAnswer) string {
 	if e.Correction != "" {
 		fmt.Fprintf(&b, "Correction: %s\n\n", e.Correction)
 	}
+	if e.Inline {
+		b.WriteString("Placement: inside a sentence\n\n")
+	}
 	if e.Expected == "" {
 		b.WriteString("**Expected:** not found\n\n")
 	} else {
-		fmt.Fprintf(&b, "**Expected**\n\n%s", displayBlock(e.Expected))
+		fmt.Fprintf(&b, "**Expected**\n\n%s", e.display(e.Expected))
 	}
 	fmt.Fprintf(&b, "Source: %s\n\n", e.Source)
 
@@ -147,12 +152,21 @@ func equationSection(e listedEquation, a EquationAnswer) string {
 		return b.String()
 	}
 	for i, f := range a.Forms {
-		fmt.Fprintf(&b, "**Returned by %s, %d of %d**\n\n%s%s\n\n", a.AnsweredBy, i+1, len(a.Forms), displayBlock(f.Latex), f.Summary)
+		fmt.Fprintf(&b, "**Returned by %s, %d of %d**\n\n%s%s\n\n", a.AnsweredBy, i+1, len(a.Forms), e.display(f.Latex), f.Summary)
 		if e.Correction != "" {
 			fmt.Fprintf(&b, "Changed: %s\n\nBefore:\n\n%sAfter:\n\n%s", f.Changed, latexSource(e.Latex), latexSource(f.Latex))
 		}
 	}
 	return b.String()
+}
+
+// display is latex as it would go into a document. Inside a sentence it is
+// written as returned, so that a line break or a $ in it shows as a fault.
+func (e listedEquation) display(latex string) string {
+	if e.Inline {
+		return "The result $" + latex + "$ is in a sentence.\n\n"
+	}
+	return displayBlock(latex)
 }
 
 // displayBlock is latex as a display equation. A blank line would end it.
@@ -174,7 +188,7 @@ func TestListedEquations(t *testing.T) {
 		t.Fatal(err)
 	}
 	seen := map[string]bool{}
-	corrections, notReal := 0, 0
+	corrections, notReal, inline := 0, 0, 0
 	for _, e := range list {
 		if e.ID == "" || seen[e.ID] {
 			t.Errorf("the id %q is empty or used twice", e.ID)
@@ -192,11 +206,14 @@ func TestListedEquations(t *testing.T) {
 		if e.Expected == "" {
 			notReal++
 		}
+		if e.Inline {
+			inline++
+		}
 	}
-	if len(list) != 52 || corrections != 10 || notReal != 4 {
-		t.Errorf("%d entries, %d corrections, %d not real", len(list), corrections, notReal)
+	if len(list) != 54 || corrections != 10 || notReal != 4 || inline != 2 {
+		t.Errorf("%d entries, %d corrections, %d not real, %d inline", len(list), corrections, notReal, inline)
 	}
-	for _, id := range []string{"heat-source", "not-real-1", "fix-sign"} {
+	for _, id := range []string{"heat-source", "not-real-1", "fix-sign", "inline-energy", "inline-mean"} {
 		if !seen[id] {
 			t.Errorf("%s is missing", id)
 		}
@@ -287,6 +304,25 @@ func TestRunnerAsksForTheWholeList(t *testing.T) {
 	})
 	if err != nil || len(messages) != len(list) || strings.Count(report, "\n## ") != len(list) {
 		t.Errorf("%d requests and %d sections for %d entries, error %v", len(messages), strings.Count(report, "\n## "), len(list), err)
+	}
+}
+
+func TestRunnerInsideASentence(t *testing.T) {
+	report, messages, err := runList(t, listEnv("anthropic", "inline-energy,heat-source"), func(string) (int, string) {
+		return 200, providerReply("anthropic", goodAnswer)
+	})
+	if err != nil || len(messages) != 2 {
+		t.Fatalf("%d requests, error %v", len(messages), err)
+	}
+	if !strings.Contains(messages[0], `"placement":"inside a sentence"`) || !strings.Contains(messages[1], `"placement":"on lines of its own"`) {
+		t.Errorf("sent %q", messages)
+	}
+	sentence, block, _ := strings.Cut(report, "\n## heat-source\n")
+	if !strings.Contains(sentence, "Placement: inside a sentence\n") || !strings.Contains(sentence, "The result $E = mc^2$ is in a sentence.\n") || strings.Contains(sentence, "$$") {
+		t.Errorf("inline section\n%s", sentence)
+	}
+	if strings.Contains(block, "Placement:") || !strings.Contains(block, "$$\nE = mc^2\n$$\n") {
+		t.Errorf("block section\n%s", block)
 	}
 }
 

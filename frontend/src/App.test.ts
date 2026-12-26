@@ -5471,13 +5471,14 @@ describe('insert equation', () => {
       expect(target.textContent).toContain('When you insert it, Halmos records this in paper.ai.json')
     })
 
-    // The equation goes above the line the cursor is at the start of.
     it.each([
-      ['a paragraph', 'It is thin.', 'The rod cools.', 'Results'],
-      ['a heading', '## Next', 'It is thin.', 'Results'],
-      ['the first line', '# Results', null, ''],
-    ])('at the start of %s, reads what is above it', async (_what, line, context, section) => {
-      const target = await startOpen(DOC, DOC.indexOf(line))
+      ['a paragraph, reads it', 'It is thin.', 'It is thin.', 'Results'],
+      ['a heading, has no paragraph', '## Next', null, 'Next'],
+      // A block, which goes above that line.
+      ['an image, reads what is above it', '![A rod](rod.png)', 'It is thin.', 'Results'],
+    ])('at the start of %s', async (_what, line, context, section) => {
+      const doc = DOC.replace('## Next', '![A rod](rod.png)\n\n## Next')
+      const target = await startOpen(doc, doc.indexOf(line))
       expect(await paragraph(target)).toBe(context)
       await show(target)
       await press(target, 'Insert')
@@ -5855,7 +5856,7 @@ describe('insert equation', () => {
 
   describe('inserting', () => {
     it('is one undo step, with the cursor after the block', async () => {
-      const target = await startOpen()
+      const target = await startOpen(DOC, DOC.indexOf('\n## Next'))
       await show(target)
       await press(target, 'Insert')
       expect(open(target)).toEqual([])
@@ -5885,7 +5886,7 @@ describe('insert equation', () => {
       await send('menu:insert-equation')
       await show(target)
       await press(target, 'Insert')
-      expect(text(target)).toContain('It is thin.\n\n$$\n')
+      expect(text(target)).toContain('It is thin. $')
     })
 
     it('records what was sent and what went in', async () => {
@@ -5913,7 +5914,7 @@ describe('insert equation', () => {
       const target = await startOpen(crlf, DOC.indexOf('It is') + 'It is thin.'.length)
       await show(target)
       await press(target, 'Insert')
-      expect(text(target)).toBe(DOC.replace('## Next', () => `$$\n${HEAT}\n$$\n\n## Next`))
+      expect(text(target)).toBe(DOC.replace('thin.', () => `thin. $${HEAT}$`))
     })
 
     it('writes nothing when the document changed, until it is as it was', async () => {
@@ -6000,6 +6001,88 @@ describe('insert equation', () => {
       const target = await start()
       await send('record:failed', 'paper.ai.json')
       expect(toastText(target)).toBe('The equation was inserted, but Halmos could not write paper.ai.json.')
+    })
+  })
+
+  describe('in a line of text', () => {
+    beforeEach(() => {
+      Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: [][Symbol.iterator] }) as unknown as DOMRectList
+      Range.prototype.getBoundingClientRect = () => new DOMRect()
+    })
+    const SENTENCE = 'now is the time for an equation'
+    const recorded = { description: 'heat equation', latexGiven: HEAT, latexInserted: HEAT, section: 'Results' }
+
+    it('takes a $$ typed at the end of a sentence', async () => {
+      const doc = `# Results\n\n${SENTENCE} `
+      const target = await start(doc, doc.length)
+      view(target).focus()
+      for (const char of '$$') view(target).dispatch({ ...view(target).state.replaceSelection(char), userEvent: 'input.type' })
+      flushSync()
+      await vi.waitFor(() => expect(document.querySelector('li.cm-equation-option')).not.toBeNull())
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      view(target).contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', keyCode: 9, bubbles: true, cancelable: true }))
+      await settled()
+      expect(open(target)).toEqual(['Insert Equation'])
+      // The paragraph is the one the cursor is in, without the $$.
+      expect(await paragraph(target)).toBe(SENTENCE)
+      await show(target)
+      expect(EquationService.Ask.mock.calls.at(-1)![0]).toMatchObject({ inline: true, context: SENTENCE })
+      // Drawn as it will appear in the sentence.
+      expect(target.querySelector('.equation-drawing .katex')).not.toBeNull()
+      expect(target.querySelector('.equation-drawing .katex-display')).toBeNull()
+      await press(target, 'Insert')
+      expect(text(target)).toBe(`${doc}$${HEAT}$`)
+      expect(view(target).state.selection.main.head).toBe(text(target).length)
+      expect(EquationService.Inserted).toHaveBeenCalledTimes(1)
+      expect(EquationService.Inserted.mock.calls[0][0]).toMatchObject({ ...recorded, context: SENTENCE })
+      undo(view(target))
+      expect(text(target)).toBe(`${doc}$$`)
+    })
+
+    it.each([
+      ['the end', `${SENTENCE}|`, `${SENTENCE} $${HEAT}$`],
+      ['the middle', 'now is |the time', `now is $${HEAT}$ the time`],
+      ['the start', '|now is the time', `$${HEAT}$ now is the time`],
+    ])('goes in from the menu at %s', async (_where, marked, after) => {
+      const doc = `# Results\n\n${marked.replace('|', '')}\n\nMore.\n`
+      const target = await startOpen(doc, 11 + marked.indexOf('|'))
+      expect(await paragraph(target)).toBe(marked.replace('|', ''))
+      await show(target)
+      await press(target, 'Insert')
+      expect(text(target)).toBe(`# Results\n\n${after}\n\nMore.\n`)
+      const { head } = view(target).state.selection.main
+      expect(text(target).slice(0, head).endsWith(`$${HEAT}$`)).toBe(true)
+      expect(EquationService.Inserted.mock.calls[0][0]).toMatchObject(recorded)
+      undo(view(target))
+      expect(text(target)).toBe(doc)
+    })
+
+    it('goes into a heading', async () => {
+      const target = await startOpen(DOC, DOC.indexOf('## Next') + '## Next'.length)
+      await show(target)
+      await press(target, 'Insert')
+      expect(text(target)).toBe(DOC.replace('## Next', () => `## Next $${HEAT}$`))
+      expect(EquationService.Inserted.mock.calls[0][0]).toMatchObject({ section: 'Next' })
+    })
+
+    it('is a block on an empty line', async () => {
+      const target = await startOpen(DOC, DOC.indexOf('\n## Next'))
+      await show(target)
+      expect(EquationService.Ask.mock.calls.at(-1)![0].inline).toBeUndefined()
+      expect(target.querySelector('.equation-drawing .katex-display')).not.toBeNull()
+      await press(target, 'Insert')
+      expect(text(target)).toBe(DOC.replace('## Next', () => `$$\n${HEAT}\n$$\n\n## Next`))
+    })
+
+    it('puts nothing in where a $ before it would spoil it', async () => {
+      const doc = '# Results\n\nIt costs $5 and '
+      const target = await startOpen(doc, doc.length)
+      await show(target)
+      await press(target, 'Insert')
+      expect(text(target)).toBe(doc)
+      expect(open(target)).toEqual(['Insert Equation'])
+      expect(EquationService.Inserted).not.toHaveBeenCalled()
+      expect(dialog(target, 'Insert Equation').textContent).toContain('would break this equation')
     })
   })
 

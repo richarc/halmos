@@ -382,5 +382,21 @@
     "description": "a nice photo of a cat",
     "expected": "",
     "source": "No equation is asked for. Expected: not found."
+  },
+  {
+    "id": "inline-energy",
+    "field": "mechanics",
+    "description": "kinetic energy",
+    "inline": true,
+    "expected": "E_k = \\tfrac{1}{2} m v^2",
+    "source": "Standard result. Expected on one line, with no $ or % in it."
+  },
+  {
+    "id": "inline-mean",
+    "field": "statistics",
+    "description": "sample mean",
+    "inline": true,
+    "expected": "\\bar{x} = \\frac{1}{n} \\sum_{i=1}^{n} x_i",
+    "source": "Standard result. Expected on one line, with no $ or % in it."
   }
 ]

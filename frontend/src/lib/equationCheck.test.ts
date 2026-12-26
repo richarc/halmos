@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { checkLatex, checkSymbol, MAX_EXPAND, MAX_LATEX } from './equationCheck'
+import { checkAnswer, checkLatex, checkSymbol, MAX_EXPAND, MAX_LATEX } from './equationCheck'
 
 const tex = String.raw
 
@@ -189,5 +189,46 @@ describe('checkSymbol', () => {
 
   it('allows 200 characters', () => {
     expect(checkSymbol('x'.repeat(200))).not.toBeNull()
+  })
+})
+
+describe('checkLatex inside a sentence', () => {
+  const inline = (raw: string) => checkLatex(raw, true)
+
+  it('draws in text style', () => {
+    const result = inline('\\sum_{i=1}^n x_i')
+    expect(result.ok && result.html).toContain('class="katex"')
+    expect(result.ok && result.html).not.toContain('katex-display')
+  })
+
+  it.each([
+    ['lines', 'a\n- b\n\n= c', 'a - b = c'],
+    ['a control space at a line’s end', 'a\\\n  b', 'a\\ b'],
+    ['spaces at the ends', ' x ', 'x'],
+    ['a control space at the end', 'x\\ ', 'x'],
+    ['a line break at the end', 'x\\\\ ', 'x\\\\'],
+    ['$ around it', '$x$', 'x'],
+    ['$$ around it', '$$\nx\n$$', 'x'],
+    ['\\( \\) around it', '\\( x \\)', 'x'],
+    ['\\$', '\\$5 + x', '\\$5 + x'],
+    ['cases', '\\begin{cases} a \\\\\n b \\end{cases}', '\\begin{cases} a \\\\ b \\end{cases}'],
+  ])('takes %s', (_what, raw, latex) => expect(inline(raw)).toMatchObject({ ok: true, latex }))
+
+  it.each([
+    ['a $ in \\text', '\\text{$x$}'],
+    ['two equations', '$a$ and $b$'],
+    ['a $$', 'a $$ b'],
+    ['a comment', 'a % b\n+ c'],
+    ['align', '\\begin{align} a &= b \\end{align}'],
+    ['gather', '\\begin{gather} a \\end{gather}'],
+    ['equation', '\\begin{equation} a \\end{equation}'],
+    ['\\tag', 'a \\tag{1}'],
+    ['a definition', '\\def\\a{1}'],
+    ['nothing', ' '],
+  ])('refuses %s', (_what, raw) => expect(inline(raw).ok).toBe(false))
+
+  it('refuses the author’s own comment too, and invisible characters from a model', () => {
+    expect(checkAnswer('a % b', true, true).ok).toBe(false)
+    expect(checkAnswer('a\u{200b}', false, true).ok).toBe(false)
   })
 })

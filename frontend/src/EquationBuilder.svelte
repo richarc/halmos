@@ -29,6 +29,8 @@
     provider: AIProvider
     /** The preceding paragraph; '' disables the tick box. */
     context: string
+    /** Whether the equation goes inside a sentence, and not on lines of its own. */
+    inline?: boolean
     /** The AI-use record's file name, '' for an untitled document. */
     recordName: string
     /** What the parent has to say, shown above the buttons. */
@@ -44,7 +46,7 @@
     oncancel: () => void
   }
 
-  const { provider, context, recordName, problem, oninsert, onshown, onrefused, onaccepted, oncancel }: Props = $props()
+  const { provider, context, inline = false, recordName, problem, oninsert, onshown, onrefused, onaccepted, oncancel }: Props = $props()
 
   // Read once, so the text shown is the text sent.
   const paragraph = untrack(() => context)
@@ -144,7 +146,7 @@
 
   function showEquation(field: string) {
     if (description.trim() === '') return
-    const next: Asked = { description, context: useParagraph ? paragraph : '' }
+    const next: Asked = { description, context: useParagraph ? paragraph : '', inline: inline || undefined }
     void ask(firstRequest(next), field, (forms, by) => {
       asked = next
       change = ''
@@ -182,7 +184,7 @@
   }
 
   function edit(text: string) {
-    if (current) versions = [...versions.slice(0, -1), editedVersion(current, text)]
+    if (current) versions = [...versions.slice(0, -1), editedVersion(current, text, inline)]
   }
 
   function back() {

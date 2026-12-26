@@ -164,14 +164,42 @@ describe('the suggestion', () => {
     ['the closing $$ of an equation opened after text', 'where $$\nx\n|'],
     ['code', '```\n|\n```'],
     ['the frontmatter', '---\ntitle: T\n|\n---\n'],
-    ['a line with text before it', 'Text |'],
-    ['a line with text after it', '| x'],
+    ['a $$ it would close', 'where $$x|'],
+    ['a $$ with another after it', 'where | is $$x$$'],
+    ['an empty list item', '- |'],
   ])('is not offered for %s', async (_what, doc) => {
     edit(doc)
     type('$$')
     await later(LONG_ENOUGH)
     expect(status()).toBeNull()
     expect(tab()).toBe(false)
+  })
+
+  it.each([
+    ['after text', 'Text |', 5],
+    ['before text', '| x', 0],
+    ['in the middle of a line', 'one | two', 4],
+  ])('is offered %s, for just the $$', async (_where, doc, from) => {
+    edit(doc)
+    type('$$')
+    await offered()
+    expect(tab()).toBe(true)
+    expect(open).toHaveBeenCalledExactlyOnceWith(from, from + 2)
+    expect(text()).toBe(doc.replace('|', () => '$$'))
+  })
+
+  it.each([
+    ['Return', 'Enter', 13, 'Text $$\n'],
+    ['typing on', '', 0, 'Text $$x'],
+  ])('goes with %s after text', async (_how, name, code, result) => {
+    edit('Text |')
+    type('$$')
+    await offered()
+    if (name) key(name, code)
+    else type('x')
+    await vi.waitFor(() => expect(rows()).toEqual([]))
+    expect(text()).toBe(result)
+    expect(open).not.toHaveBeenCalled()
   })
 
   it('is not offered when it is not enabled', async () => {
@@ -182,8 +210,8 @@ describe('the suggestion', () => {
     expect(status()).toBeNull()
   })
 
-  it('reads the document only for a line that is just $$', async () => {
-    const read = vi.spyOn(equationContext, 'opensEquation')
+  it('reads the document only just after $$', async () => {
+    const read = vi.spyOn(equationContext, 'startsEquation')
     edit('|')
     type('Costs $5, or $$ maybe')
     await later(LONG_ENOUGH)

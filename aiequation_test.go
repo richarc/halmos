@@ -121,7 +121,7 @@ func noToolKeys(t *testing.T, v any) {
 
 func TestEquationRequestBody(t *testing.T) {
 	system := jsonString(equationInstructions)
-	user := jsonString(`{"description":"heat equation"}`)
+	user := jsonString(`{"description":"heat equation","placement":"on lines of its own"}`)
 	for _, tc := range []struct{ provider, path, header, value, body string }{
 		{"anthropic", "/v1/messages", "X-Api-Key", equationTestKey, `{
 			"model": "claude-opus-5-6",
@@ -216,23 +216,28 @@ func authorMessage(t *testing.T, provider string, body []byte) string {
 
 func TestEquationMessageParts(t *testing.T) {
 	const awkward = "He said \"\\frac{a}{b}\"\nand <b>"
+	const block, sentence = "on lines of its own", "inside a sentence"
 	for _, tc := range []struct {
 		name string
 		req  EquationRequest
 		want map[string]any
 	}{
 		{"first", EquationRequest{Description: awkward},
-			map[string]any{"description": awkward}},
+			map[string]any{"placement": block, "description": awkward}},
 		{"paragraph", EquationRequest{Description: "d", Context: "c"},
-			map[string]any{"description": "d", "background": "c"}},
+			map[string]any{"placement": block, "description": "d", "background": "c"}},
+		{"inside a sentence", EquationRequest{Description: "d", Inline: true},
+			map[string]any{"placement": sentence, "description": "d"}},
+		{"correction and retry inside a sentence", EquationRequest{Description: "d", Inline: true, Latex: "x", Corrections: []string{"one"}, Failed: "$", FailedError: "e"},
+			map[string]any{"placement": sentence, "description": "d", "current_latex": "x", "correction": "one", "failed_latex": "$", "katex_error": "e"}},
 		{"first correction", EquationRequest{Description: "d", Latex: "x", Corrections: []string{"one"}},
-			map[string]any{"description": "d", "current_latex": "x", "correction": "one"}},
+			map[string]any{"placement": block, "description": "d", "current_latex": "x", "correction": "one"}},
 		{"later correction", EquationRequest{Description: "d", Latex: "x", Corrections: []string{"one", "two", "three"}},
-			map[string]any{"description": "d", "current_latex": "x", "correction": "three", "earlier_corrections": []any{"one", "two"}}},
+			map[string]any{"placement": block, "description": "d", "current_latex": "x", "correction": "three", "earlier_corrections": []any{"one", "two"}}},
 		{"retry", EquationRequest{Description: "d", Failed: "\\bad", FailedError: "no such command"},
-			map[string]any{"description": "d", "failed_latex": "\\bad", "katex_error": "no such command"}},
+			map[string]any{"placement": block, "description": "d", "failed_latex": "\\bad", "katex_error": "no such command"}},
 		{"retry of a correction", EquationRequest{Description: "d", Context: "c", Latex: "x", Corrections: []string{"one", "two"}, Failed: "\\bad", FailedError: "e"},
-			map[string]any{"description": "d", "background": "c", "current_latex": "x", "correction": "two", "earlier_corrections": []any{"one"}, "failed_latex": "\\bad", "katex_error": "e"}},
+			map[string]any{"placement": block, "description": "d", "background": "c", "current_latex": "x", "correction": "two", "earlier_corrections": []any{"one"}, "failed_latex": "\\bad", "katex_error": "e"}},
 	} {
 		for _, provider := range aiProviderIDs {
 			_, body := sentEquation(t, provider, tc.req)

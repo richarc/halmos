@@ -12,6 +12,8 @@ import { diffLatex, type DiffRange } from './equationDiff'
 export interface Asked {
   description: string
   context: string
+  /** True for an equation inside a sentence, and left out for a block. */
+  inline?: boolean
 }
 
 export interface Version {
@@ -44,8 +46,8 @@ export function firstVersion(form: ShownForm, by: AnsweredBy): Version {
   return { form, by, text: form.latex, latex: form.latex, html: form.html, corrections: [], marks: [] }
 }
 
-export function editedVersion(version: Version, text: string): Version {
-  const checked = checkLatex(text)
+export function editedVersion(version: Version, text: string, inline = false): Version {
+  const checked = checkLatex(text, inline)
   return {
     ...version,
     text,

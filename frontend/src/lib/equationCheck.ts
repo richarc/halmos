@@ -1,7 +1,7 @@
 /**
  * The checks on LaTeX a model returned, before it is drawn or inserted. It is
  * untrusted: the html made here is the only HTML the equation window draws,
- * and the latex goes between $$ lines in the document.
+ * and the latex goes between $$ lines, or single $, in the document.
  */
 import katex from 'katex'
 import { hasInvisible } from './equationContext'
@@ -23,6 +23,7 @@ const REFUSED = /^\\(verb(@.*)?|href|url|includegraphics|html.*|def|gdef|edef|xd
 const COMMANDS = /(\\[a-zA-Z@]+)|\\[^]/g
 
 const COMMENT_LINE = /^\s*%/
+const NO_COMMENT = 'A comment with % is not allowed.'
 
 /** Trimmed, but keeping the space of a final control space, "\ ". */
 function trim(text: string): string {
@@ -66,8 +67,25 @@ function check(raw: string, limit: number, displayMode: boolean): LatexCheck {
   }
 }
 
-export function checkLatex(raw: string): LatexCheck {
-  return check(raw, MAX_LATEX, true)
+/**
+ * With `inline`, for LaTeX that goes between single $ in a sentence: on one
+ * line, as a line of it starting with "-" or "#" would start a list or a
+ * heading, and drawn as it will appear there.
+ */
+export function checkLatex(raw: string, inline = false): LatexCheck {
+  if (!inline) return check(raw, MAX_LATEX, true)
+  // Joining the lines would hide what follows the comment.
+  if (hasComment(raw)) return { ok: false, error: NO_COMMENT }
+  let latex = tidy(raw)
+  const wrapped = /^\$([^$][^]*)\$$/.exec(latex) ?? /^\\\(([^]*)\\\)$/.exec(latex)
+  if (wrapped) latex = wrapped[1].trim()
+  latex = latex.replace(/[ \t]*\n[ \t]*/g, ' ')
+  // A control space at the end: Pandoc wants no space before the closing $.
+  while (/(?<!\\)(?:\\\\)*\\ $/.test(latex)) latex = latex.slice(0, -2).trimEnd()
+  if (latex.match(/\\[^]|\$/g)?.includes('$')) {
+    return { ok: false, error: 'Inside a sentence the LaTeX must have no $ in it, not even in \\text.' }
+  }
+  return check(latex, MAX_LATEX, false)
 }
 
 /** Whether there is a % that is not \%, so that LaTeX would not draw what follows. */
@@ -80,10 +98,10 @@ export function hasComment(latex: string): boolean {
  * would not see drawn. `comments` is for a correction of LaTeX that has some:
  * those are the author's.
  */
-export function checkAnswer(raw: string, comments: boolean): LatexCheck {
-  if (!comments && hasComment(raw)) return { ok: false, error: 'A comment with % is not allowed.' }
+export function checkAnswer(raw: string, comments: boolean, inline = false): LatexCheck {
+  if (!comments && hasComment(raw)) return { ok: false, error: NO_COMMENT }
   if (hasInvisible(raw.replace(/\r\n?/g, '\n'))) return { ok: false, error: 'Invisible characters are not allowed.' }
-  return checkLatex(raw)
+  return checkLatex(raw, inline)
 }
 
 /** A symbol of the explanation as inline HTML, or null to show it as plain text. */

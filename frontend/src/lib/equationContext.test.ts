@@ -46,10 +46,7 @@ describe('takesEquation', () => {
   const TABLE = '| a | b |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |'
 
   it.each([
-    ['a heading', 'Text.\n\n## Ne¦xt\n'],
-    ['the marks of a heading', '#¦# Next\n'],
-    ['an underlined heading', 'Next¦\n====\n'],
-    ['a heading in a list', '- # Ne¦xt\n'],
+    ['a heading from its underline', 'Next\n¦====\n'],
     ['the first row', TABLE.replace('a', 'a¦')],
     ['the line under it', TABLE.replace('---', '-¦--')],
     ['a later row', TABLE.replace('1', '1¦')],
@@ -60,6 +57,10 @@ describe('takesEquation', () => {
   ])('is false where it would split %s', (_where, doc) => expect(takes(doc)).toBe(false))
 
   it.each([
+    ['within a heading', 'Text.\n\n## Ne¦xt\n'],
+    ['the marks of a heading', '#¦# Next\n'],
+    ['the end of an underlined heading', 'Next¦\n====\n'],
+    ['a heading in a list', '- # Ne¦xt\n'],
     ['the start of a heading', 'Text.\n\n¦## Next\n'],
     ['the end of a heading', '## Next¦\n\nText.'],
     ['the start of a table', '¦' + TABLE],

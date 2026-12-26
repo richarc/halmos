@@ -87,8 +87,8 @@
   import ChartBuilder from './ChartBuilder.svelte'
   import TableBuilder from './TableBuilder.svelte'
   import EquationBuilder, { type EquationResult } from './EquationBuilder.svelte'
-  import { insertionLine, precedingParagraph, sectionAt } from './lib/equationContext'
-  import { planEquationInsert } from './lib/equationInsert'
+  import { equationPlace, insertionLine, precedingParagraph, readsAsInline, sectionAt, type EquationPlace } from './lib/equationContext'
+  import { planEquationInsert, planInlineInsert } from './lib/equationInsert'
   import AIKeyDialog from './AIKeyDialog.svelte'
   import AIDefaultDialog from './AIDefaultDialog.svelte'
   import AIModeDialog from './AIModeDialog.svelte'
@@ -869,7 +869,7 @@
   let tableOpen = $state(false)
   // The Insert Equation window: the text it was opened on and where in it the
   // equation goes, both checked again before anything is written.
-  let equation = $state.raw<{ text: string; from: number; to: number; context: string; section: string } | null>(null)
+  let equation = $state.raw<{ text: string; place: EquationPlace; context: string; section: string } | null>(null)
   const equationOpen = $derived(equation !== null)
   // The one list of the builders, for every guard that keeps the document still
   // while one is up.
@@ -1088,15 +1088,13 @@
   type EquationWanted = { typed: { from: number; to: number } | null; doc: number }
 
   /** Where the equation would go, or null, and a toast if the cursor is why. */
-  function equationPlace({ typed, doc }: EquationWanted): { from: number; to: number } | null {
+  function placeWanted({ typed, doc }: EquationWanted): EquationPlace | null {
     if (doc !== documentsOpened || showWelcome || dialogOpen) return null
-    if (typed) return editor.textInRange(typed.from, typed.to) === '$$' ? typed : null
-    const at = editor.blockPosition()
-    if (at === null) {
-      toast('Put the cursor in the text to insert an equation.')
-      return null
-    }
-    return { from: at, to: at }
+    if (typed && editor.textInRange(typed.from, typed.to) !== '$$') return null
+    const at = typed ? typed.from : editor.blockPosition()
+    const place = at === null ? null : equationPlace(editor.currentText(), at, typed?.to)
+    if (!place) toast('Put the cursor in the text to insert an equation.')
+    return place
   }
 
   async function openEquation(typed: { from: number; to: number } | null) {
@@ -1105,7 +1103,7 @@
     // Read afresh, as a key can have been refused since. If that fails, the
     // state is what it was.
     await refreshAIState()
-    if (!aiState.available || !equationPlace(wanted)) return
+    if (!aiState.available || !placeWanted(wanted)) return
     if (aiState.hasKey && !aiState.problem) showEquationWindow(wanted)
     else askEquationKey(wanted, aiState.problem)
   }
@@ -1115,11 +1113,14 @@
   }
 
   function showEquationWindow(wanted: EquationWanted) {
-    const place = equationPlace(wanted)
+    const place = placeWanted(wanted)
     if (!place) return
+    const { from, to, inline } = place
     const text = editor.currentText()
-    const line = insertionLine(text, place.from)
-    equation = { text, ...place, context: precedingParagraph(text, line), section: sectionAt(text, line) }
+    // What is read around it is without the typed $$.
+    const around = text.slice(0, from) + text.slice(to)
+    const line = inline ? around.slice(0, from).split('\n').length : insertionLine(around, from)
+    equation = { text, place, context: precedingParagraph(around, line, inline), section: sectionAt(around, line) }
   }
 
   // The key is missing or was refused, and the window waits under the dialog.
@@ -1156,12 +1157,17 @@
 
   function insertEquation(result: EquationResult) {
     if (!equation) return
-    const { text, from, to, section } = equation
+    const { text, place, section } = equation
     if (editor.currentText() !== text) {
       equationProblem = 'The document changed while this window was open. Copy the LaTeX and insert it by hand.'
       return
     }
-    editor.insertEquation(planEquationInsert(text, from, to, result.latex))
+    if (place.inline && !readsAsInline(text, place, result.latex)) {
+      equationProblem = 'Something else in this paragraph, such as a $ sign, would break this equation. Copy the LaTeX and insert it by hand.'
+      return
+    }
+    const plan = place.inline ? planInlineInsert : planEquationInsert
+    editor.insertEquation(plan(text, place.from, place.to, result.latex))
     const { description, corrections, context, by } = result
     const inserted = { ...by, description, corrections, context, latexGiven: result.given, latexInserted: result.latex, section }
     const record = recordName || 'the AI-use record'
@@ -2955,6 +2961,7 @@
     <EquationBuilder
       provider={equationProvider}
       context={equation.context}
+      inline={equation.place.inline}
       {recordName}
       problem={equationProblem}
       oninsert={insertEquation}

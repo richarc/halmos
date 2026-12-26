@@ -5,6 +5,7 @@
  */
 
 import type Token from 'markdown-it/lib/token.mjs'
+import { planInlineInsert } from './equationInsert'
 import { equationPlugin } from './equations'
 import { parseFrontmatter } from './frontmatter'
 import { createMarkdownParser } from './markdownParser'
@@ -143,12 +144,19 @@ export function insertionLine(text: string, at: number): number {
 /**
  * The paragraph the cursor is in or the nearest one above it in the same
  * section, as its Markdown source. Quotes, lists and footnotes are passed
- * over: only top-level paragraphs count.
+ * over: only top-level paragraphs count, except that with `within`, for an
+ * equation inside a sentence, the one the cursor is in is taken wherever it is.
  */
-export function precedingParagraph(markdown: string, line: number): string {
+export function precedingParagraph(markdown: string, line: number, within = false): string {
   const parsed = parse(markdown, line)
   const { tokens, env, starts } = parsed
   const comments = commentRanges(parsed)
+  if (within) {
+    const i = inlineTokenAt(tokens, parsed.line)
+    if (tokens[i - 1]?.type === 'paragraph_open') {
+      return stripHidden(uncommented(parsed, comments, tokens[i].map!)).trim()
+    }
+  }
   for (let i = tokens.length - 1; i >= 0; i--) {
     const { type, level, map } = tokens[i]
     // Inline footnotes make paragraphs with no map.
@@ -190,10 +198,24 @@ export function sectionAt(markdown: string, line: number): string {
 /** The source of a $$ block that ends, with any label. */
 const CLOSED_BLOCK = /\$\$[\s\S]*\$\$\s*(?:\{#eq:[^}]*\})?\s*$/
 
+/** The index of the token holding the text of the line, or -1. */
+function inlineTokenAt(tokens: Token[], line: number): number {
+  return tokens.findIndex(({ type, map }) => type === 'inline' && map && map[0] <= line && line < map[1])
+}
+
+/** The table whose rows or caption the line is one of. */
+function tableAt(tokens: Token[], line: number): Token | undefined {
+  // A table's caption is part of it.
+  return tokens.find(
+    ({ type, map, meta }) =>
+      type === 'table_open' && map && map[0] <= line && line <= (meta?.captionLastLine ?? map[1] - 1),
+  )
+}
+
 /**
  * Whether an equation may go in at the offset: not in the frontmatter, nor in
- * maths, a heading or a table, though just before and just after those is
- * fine. Code is left to the editor's own parse (isWithinCode).
+ * maths, a table or the line under a heading, though just before and just
+ * after those is fine. Code is left to the editor's own parse (isWithinCode).
  */
 export function takesEquation(text: string, at: number): boolean {
   const above = text.slice(0, at).split('\n')
@@ -205,14 +227,15 @@ export function takesEquation(text: string, at: number): boolean {
   const before = above.at(-1)!
   const after = lines[line].slice(before.length)
 
-  for (const { type, map, meta } of tokens) {
-    if ((type !== 'heading_open' && type !== 'table_open') || !map) continue
-    // A table's caption is part of it.
-    const last: number = meta?.captionLastLine ?? map[1] - 1
-    if (line < map[0] || line > last) continue
-    const outside = (line === map[0] && before.trim() === '') || (line === last && after.trim() === '')
+  const table = tableAt(tokens, line)
+  if (table) {
+    const last: number = table.meta?.captionLastLine ?? table.map![1] - 1
+    const outside = (line === table.map![0] && before.trim() === '') || (line === last && after.trim() === '')
     if (!outside) return false
   }
+  // The === under a heading's text.
+  const underline = tokens.some((t) => t.type === 'heading_open' && t.map && t.map[1] - 1 === line && t.map[0] < line)
+  if (underline && after.trim() !== '') return false
 
   // The innermost block the line is in.
   let block: Token | undefined
@@ -244,4 +267,164 @@ export function opensEquation(markdown: string, line: number): boolean {
   const above = tokens.find((t, i) => t.type === 'inline' && t.map?.[1] === parsed.line && tokens[i - 1].type === 'paragraph_open')
   // A closed $$ pair and code have tokens of their own; an open one is text.
   return !above?.children?.some((t) => t.type === 'text' && t.content.includes('$$'))
+}
+
+/** Where an equation goes: a $$ block, or $…$ inside a sentence. */
+export interface EquationPlace {
+  from: number
+  to: number
+  inline: boolean
+}
+
+/** List, quote and heading marks with no text after them yet. */
+const MARKS_ONLY = /^[ \t]*(?:(?:[-+*]|\d{1,9}[.)]|>|#{1,6})(?:[ \t]+|$))+$/
+/** What such marks can be instead: "- - -" is a rule, and "-" can underline a heading. */
+const OWN_LINES = ['hr', 'heading_open', 'fence', 'code_block', 'math_block']
+const TASK_BOX = /^\[[ xX]\](?:[ \t]+|$)/
+
+/** The line's text without its marks, and the rest of its paragraph. */
+interface LineText {
+  above: string
+  text: string
+  below: string
+  /** Where `text` starts in the line. */
+  start: number
+}
+
+function lineText({ content, map }: Token, line: number, source: string): LineText | null {
+  const lines = content.split('\n')
+  const n = line - map![0]
+  let text = (lines[n] ?? '').trim()
+  let start = source.lastIndexOf(text)
+  if (start < 0) return null
+  const box = n === 0 && /(?:[-+*]|\d[.)])[ \t]+$/.test(source.slice(0, start)) ? TASK_BOX.exec(text) : null
+  if (box) {
+    start += box[0].length
+    text = text.slice(box[0].length)
+  }
+  const join = (part: string[]) => part.map((l) => l + '\n').join('')
+  return { above: join(lines.slice(0, n)), text, below: join(lines.slice(n + 1)), start }
+}
+
+type Without = ReturnType<typeof without>
+
+/** The document without a typed $$, and the line it was on. */
+function without(text: string, from: number, to: number) {
+  const rest = text.slice(0, from) + text.slice(to)
+  const lineStart = rest.slice(0, from).lastIndexOf('\n') + 1
+  const source = rest.slice(lineStart).split('\n', 1)[0]
+  const { body, bodyStartLine } = parseFrontmatter(rest)
+  const line = rest.slice(0, from).split('\n').length - bodyStartLine
+  // Unlike parse, with the invisible characters: offsets must be the document's.
+  return { rest, lineStart, source, line, tokens: line < 0 ? [] : md.parse(body, {}) }
+}
+
+/**
+ * Where the equation asked for at the cursor goes, or in place of a typed $$
+ * from `from` to `to`: inside the line if that has text, else a block. Null
+ * where it would split something or could not be read as maths.
+ */
+export function equationPlace(text: string, from: number, to = from): EquationPlace | null {
+  return placeIn(text, without(text, from, to), from, to)
+}
+
+function placeIn(text: string, parsed: Without, from: number, to: number): EquationPlace | null {
+  const { rest, lineStart, source, line, tokens } = parsed
+  const block = { from, to, inline: false }
+  const typed = to > from
+  // A $$ alone on its line is offered only where opensEquation allows it.
+  if (typed && source.trim() === '') return block
+  if (!takesEquation(rest, from)) return null
+  if (source.trim() === '' || tableAt(tokens, line)) return block
+
+  let at = from
+  const token = tokens[inlineTokenAt(tokens, line)]
+  const found = token && lineText(token, line, source)
+  if (found) {
+    const start = lineStart + found.start
+    let end = start + found.text.length
+    const alone = md.parseInline(found.text, {})[0]
+    if (!isProse(alone)) {
+      if (at <= start || at >= end) return block
+      if (alone.content === '[[toc]]') return null
+    }
+    // Not before a list mark, nor after a heading's closing marks.
+    if (at < start && !(typed && rest.slice(at, start).trim() === '')) at = start
+    // Spaces or a backslash that break the line must stay at its end.
+    const breaks = found.below !== '' && /(?: {2,}|\\)$/.exec(source)
+    if (breaks) end = Math.min(end, lineStart + breaks.index)
+    if (at > end && (breaks || rest.slice(end, at).trim() !== '')) at = end
+  } else if (
+    MARKS_ONLY.test(source) &&
+    !tokens.some(({ type, map }) => OWN_LINES.includes(type) && map && map[0] <= line && line < map[1])
+  ) {
+    at = lineStart + source.length
+  } else return block
+
+  // What is replaced must be where the equation goes.
+  if (typed && at !== from) return null
+  const place = { from: at, to: typed ? to : at, inline: true }
+  return readsInline(text, parsed, place, 'x') ? place : null
+}
+
+/** What the parser makes of a document, apart from spaces and line breaks. */
+function outline(tokens: Token[]): string {
+  return tokens
+    .map(({ type, tag, attrs, content, children }) => {
+      if (type === 'text') return content.replace(/\s+/g, '')
+      if (type === 'softbreak' || type === 'hardbreak') return ''
+      // An image's own text is not drawn, so maths in it is not either.
+      if (type === 'inline') return outline(children ?? [])
+      return `\0${type} ${tag} ${JSON.stringify(attrs)} ${content}\0`
+    })
+    .join('')
+}
+
+/**
+ * Whether the LaTeX put inside the line there is read as one inline equation,
+ * and all the rest as before. A stray $ earlier in the paragraph, a link's
+ * address or a code span would spoil it.
+ */
+export function readsAsInline(text: string, place: EquationPlace, latex: string): boolean {
+  return readsInline(text, without(text, place.from, place.to), place, latex)
+}
+
+function readsInline(text: string, parsed: Without, { from, to }: EquationPlace, latex: string): boolean {
+  const { rest, source, tokens } = parsed
+  // An empty list item has no paragraph until there is something in it.
+  const filler = MARKS_ONLY.test(source) ? 'x' : ''
+  const { insert } = planInlineInsert(text, from, to, latex)
+  const read = (source: string) => outline(md.parse(parseFrontmatter(source).body, {}))
+  const before = filler ? read(rest.slice(0, from) + filler + rest.slice(from)) : outline(tokens)
+  const after = read(text.slice(0, from) + insert + text.slice(to))
+  const equation = `\0math_inline math null ${latex}\0`
+  for (let i = after.indexOf(equation); i >= 0; i = after.indexOf(equation, i + 1)) {
+    if (after.slice(0, i) + filler + after.slice(i + equation.length) === before) return true
+  }
+  return false
+}
+
+/**
+ * Whether the $$ typed just before the offset starts an equation, alone on its
+ * line or in a line of text. The parser decides what it would pair with.
+ */
+export function startsEquation(text: string, at: number): boolean {
+  const from = at - 2
+  if (text.slice(from, at) !== '$$' || /[$\\]/.test(text[from - 1] ?? '') || text[at] === '$') return false
+  const parsed = without(text, from, at)
+  const { rest, lineStart, source, line, tokens } = parsed
+  if (source === '') return opensEquation(text, text.slice(0, at).split('\n').length)
+
+  const token = tokens[inlineTokenAt(tokens, line)]
+  const found = token && lineText(token, line, source)
+  if (!found || (found.above + found.text + found.below).trim() === '') return false
+  const start = lineStart + found.start
+  const before = found.above + rest.slice(start, Math.max(start, from))
+  const after = rest.slice(Math.max(start, from), start + found.text.length) + '\n' + found.below
+  const inline = (source: string) => md.parseInline(source, {})[0].children ?? []
+  if (inline(before + '$$').at(-1)?.type === 'math_block') return false
+  // "$x$$": the first $ of the two closed that one.
+  if (/\S$/.test(before) && inline(before + '$').at(-1)?.type === 'math_inline') return false
+  if (inline('$$y' + after)[0]?.type === 'math_block') return false
+  return placeIn(text, parsed, from, at)?.inline ?? false
 }

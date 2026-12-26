@@ -227,11 +227,13 @@ export interface EquationInserted {
 
 /**
  * EquationRequest is what one click sends. Latex and Corrections, the new one
- * last, are set on a correction; Failed and FailedError on a retry.
+ * last, are set on a correction; Failed and FailedError on a retry. Inline is
+ * for an equation inside a sentence.
  */
 export interface EquationRequest {
     "description": string;
     "context": string;
+    "inline"?: boolean;
     "latex": string;
     "corrections": string[] | null;
     "failed": string;

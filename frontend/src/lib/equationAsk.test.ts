@@ -132,6 +132,13 @@ describe('askEquation', () => {
     expect(ask.mock.calls[1][0].failed).toBe('x'.repeat(MAX_LATEX))
   })
 
+  it('says that it goes inside a sentence on the retry too, with the reason', async () => {
+    const ask = asking(answer({ forms: [form('\\text{$x$}')] }), answer({ forms: [form('a\n+ b')] }))
+    const result = await askEquation(ask, { ...REQUEST, inline: true }, live)
+    expect(ask.mock.calls[1][0]).toMatchObject({ inline: true, failed: '\\text{$x$}', failedError: expect.stringContaining('no $') })
+    expect(result).toMatchObject({ kind: 'forms', forms: [{ latex: 'a + b' }] })
+  })
+
   it('gives up after two requests', async () => {
     const bad = answer({ forms: [form(BAD)] })
     const ask = asking(bad, bad, answer())

@@ -1,6 +1,6 @@
 /**
  * "Describe an equation…", suggested when a `$$` that opens an equation is
- * typed on a line of its own. Someone writing the equation by hand types the
+ * typed, on a line of its own or in a line of text. Someone writing the equation by hand types the
  * same `$$`, so only Tab or a click takes it: every other key keeps its use.
  */
 
@@ -14,7 +14,7 @@ import {
 } from '@codemirror/autocomplete'
 import { EditorState, Prec, type Extension } from '@codemirror/state'
 import { keymap, type EditorView } from '@codemirror/view'
-import { opensEquation } from './equationContext'
+import { startsEquation } from './equationContext'
 
 const EQUATION = 'equation'
 
@@ -37,12 +37,11 @@ function suggested(view: EditorView): boolean {
  */
 export function equationSuggestion(enabled: () => boolean, open: (from: number, to: number) => void): Extension {
   const source = ({ state, pos, view }: CompletionContext): CompletionResult | null => {
-    const line = state.doc.lineAt(pos)
-    // The line first: opensEquation parses everything above the cursor.
-    if (line.text !== '$$' || pos !== line.to || !enabled()) return null
+    // The two characters first: startsEquation parses the document.
+    if (pos < 2 || state.sliceDoc(pos - 2, pos) !== '$$' || !enabled()) return null
     // The list closes when the editor loses the focus, so it must not open after.
     if (!view?.hasFocus) return null
-    if (!opensEquation(state.doc.toString(), line.number)) return null
+    if (!startsEquation(state.doc.toString(), pos)) return null
     const option: Completion = {
       label: 'Describe an equation…',
       type: EQUATION,
@@ -51,7 +50,7 @@ export function equationSuggestion(enabled: () => boolean, open: (from: number, 
         open(from, to)
       },
     }
-    return { from: line.from, options: [option], filter: false }
+    return { from: pos - 2, options: [option], filter: false }
   }
   const keys = keymap.of([
     {

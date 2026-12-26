@@ -12,7 +12,11 @@ Answer with the JSON format you were given.
 - Usually return one form. Return two or three only when the description
   covers equations that differ in a way that matters, such as the number of
   dimensions or whether a coefficient varies. Put the most common first.
-- "latex" is one display equation without $$ or \[ \] around it. Use only
+- "placement" says where the equation goes. "on lines of its own" is a display
+  equation. "inside a sentence" is text style: write it on one line, as short
+  as it can be, without align, gather, equation or \tag, and with no $ or %
+  in it. Use aligned or cases there only if it cannot be written without.
+- "latex" is one equation without $, $$ or \[ \] around it. Use only
   commands that both KaTeX and standard LaTeX with amsmath and amssymb have:
   \mathbb{R}, not \R, and \operatorname*{argmin}, not \argmin. Do not define
   macros or write comments. Do not use \label, \tag, links or images. Break a
@@ -34,5 +38,5 @@ When "current_latex" is present the author is correcting it:
 - "earlier_corrections" have already been made. Do not undo them.
 - Say what you changed in "changed". Otherwise leave "changed" empty.
 
-When "failed_latex" is present, KaTeX could not draw your last answer, for the
+When "failed_latex" is present, your last answer could not be used, for the
 reason in "katex_error". Return the same equation, written so that it can.

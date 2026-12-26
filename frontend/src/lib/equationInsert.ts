@@ -32,3 +32,26 @@ export function planEquationInsert(
     insert: (before ? '\n\n' : '') + block + (end < text.length ? '\n\n' : '\n'),
   }
 }
+
+// An opening bracket, quote or emphasis mark: a space after it would show, or
+// stop it from opening. A straight quote or a * can also close.
+const OPENING = /(?:[\s([{‘“‚„«‹]|(?:^|[\s([{‘“])["'*~]+)$/
+
+/**
+ * The change that puts an equation inside a line of text as $…$, with a space
+ * where the text would touch it or stop the $ from being read. `cursor` is
+ * just after the closing $.
+ */
+export function planInlineInsert(
+  text: string,
+  from: number,
+  to: number,
+  latex: string,
+): { from: number; to: number; insert: string; cursor: number } {
+  const before = text.slice(0, from).split('\n').at(-1)!
+  const lead = before === '' || OPENING.test(before) ? '' : ' '
+  // An _ after the $ would stop it from closing, as a letter does.
+  const tail = /^[\p{L}\p{N}$_]/u.test(text.slice(to)) ? ' ' : ''
+  const maths = `${lead}$${latex}$`
+  return { from, to, insert: maths + tail, cursor: from + maths.length }
+}

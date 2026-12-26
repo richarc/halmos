@@ -640,8 +640,8 @@
   }
 
   /**
-   * Where a block from the menu goes: the end of the selection, as in
-   * insertBlockAtCursor. Null in code, frontmatter or maths. It parses the
+   * Where an equation from the menu is asked for: the end of the selection, as in
+   * insertBlockAtCursor. Null in code, frontmatter, a table or maths. It parses the
    * whole document, so call it for a command and not while typing.
    */
   export function blockPosition(): number | null {
@@ -653,13 +653,14 @@
   }
 
   /**
-   * Makes planEquationInsert's change, with the cursor after the block. The
+   * Makes the change that inserts an equation, with the cursor after it. The
    * user event keeps it from joining the typing before it in one undo step.
    */
-  export function insertEquation(change: { from: number; to: number; insert: string }): void {
+  export function insertEquation(change: { from: number; to: number; insert: string; cursor?: number }): void {
+    const { cursor, ...changes } = change
     view.dispatch({
-      changes: change,
-      selection: { anchor: change.from + change.insert.length },
+      changes,
+      selection: { anchor: cursor ?? change.from + change.insert.length },
       userEvent: 'input.complete',
       scrollIntoView: true,
     })
