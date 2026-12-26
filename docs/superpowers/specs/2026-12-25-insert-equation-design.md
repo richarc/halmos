@@ -188,9 +188,12 @@ From the top:
   - An empty list item, quote or heading counts as a line of text. Before a
     list, quote or heading mark, the equation goes after the mark. *(design
     call)*
-  - If something else in the paragraph, such as the `$` of "$5", would keep
-    the equation from being read as maths, nothing is written and the window
-    says so. *(design call)*
+  - A `$` before the cursor, such as that of "$5", would pair with the
+    equation's own. The window, and the key dialog before it, do not open,
+    and a toast says "Another $ in this paragraph would break the equation.
+    Write it as \$ first.", because each request costs the author money. The
+    few cases that depend on the answer are found on Insert: nothing is
+    written and the window says so.
   - The paragraph read for it is the one the cursor is in, in a list or quote
     too. A typed `$$` is not part of it.
 - Opened from a typed `$$`, it replaces that `$$`. Closing without

@@ -1,7 +1,8 @@
 /**
  * "Describe an equation…", suggested when a `$$` that opens an equation is
- * typed, on a line of its own or in a line of text. Someone writing the equation by hand types the
- * same `$$`, so only Tab or a click takes it: every other key keeps its use.
+ * typed, on a line of its own or in a line of text. Someone writing the
+ * equation by hand types the same `$$`, so only Tab or a click takes it: every
+ * other key keeps its use.
  */
 
 import {

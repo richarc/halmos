@@ -1092,8 +1092,18 @@
     if (doc !== documentsOpened || showWelcome || dialogOpen) return null
     if (typed && editor.textInRange(typed.from, typed.to) !== '$$') return null
     const at = typed ? typed.from : editor.blockPosition()
-    const place = at === null ? null : equationPlace(editor.currentText(), at, typed?.to)
-    if (!place) toast('Put the cursor in the text to insert an equation.')
+    const text = editor.currentText()
+    const place = at === null ? null : equationPlace(text, at, typed?.to)
+    if (!place) {
+      toast('Put the cursor in the text to insert an equation.')
+      return null
+    }
+    // Most LaTeX starts with a backslash, and a $ before it would pair with the
+    // equation's own. Said now, as each request costs the author money.
+    if (place.inline && !readsAsInline(text, place, '\\alpha')) {
+      toast('Another $ in this paragraph would break the equation. Write it as \\$ first.')
+      return null
+    }
     return place
   }
 

@@ -44,8 +44,8 @@ On an empty line it goes on lines of its own.
 
 You can also type `$$`, on an empty line or in a line of text. Once a key is
 saved, Halmos suggests **Describe an equation…**. Press Tab or click it to
-open the window. To write the equation by hand, keep typing: Return still starts a
-new line, and Esc hides the suggestion.
+open the window. To write the equation by hand, keep typing: Return still
+starts a new line, and Esc hides the suggestion.
 
 Under **Describe the equation**, write any of these:
 
@@ -212,7 +212,8 @@ until you quit. Repair the file, then save the document.
 | Anthropic could not write this equation: | The model did not know the name, or found no equation in the description. The reason follows. Spell out the terms. |
 | Anthropic returned an equation Halmos cannot draw. | Describe it differently, or in smaller parts. |
 | Put the cursor in the text to insert an equation. | The cursor is in the frontmatter, in code, in a table, inside another equation, or in part of a link, image or citation. Move it. |
-| Something else in this paragraph, such as a $ sign, would break this equation. | Copy the LaTeX, write the other `$` as `\$`, and insert the equation by hand. |
+| Another $ in this paragraph would break the equation. | A `$` before the cursor, as in "$5", would pair with the equation's own. Write it as `\$`, then choose Insert → Equation… again. Nothing was sent. |
+| Something else in this paragraph, such as a $ sign, would break this equation. | Copy the LaTeX and insert it by hand. Check the paragraph for a stray `$` or backtick. |
 | The document changed while this window was open. | Copy the LaTeX and insert it by hand. |
 
 What you typed stays in the window, so you can try again.

@@ -351,8 +351,9 @@ $$
 Anything KaTeX accepts works. The spell checker leaves the inside of maths
 alone.
 
-**Insert → Equation…** writes a display equation from a description, with
-your own API key from an AI provider. See [Describing an
+**Insert → Equation…** writes an equation from a description, with your own
+API key from an AI provider. It goes inside the sentence in a line of text,
+and on lines of its own on an empty line. See [Describing an
 equation](ai-equations.md).
 
 ### Citations

@@ -6074,9 +6074,47 @@ describe('insert equation', () => {
       expect(text(target)).toBe(DOC.replace('## Next', () => `$$\n${HEAT}\n$$\n\n## Next`))
     })
 
-    it('puts nothing in where a $ before it would spoil it', async () => {
+    // Said before anything is asked, or a key added, as the request costs money.
+    it.each([
+      ['the menu', ''],
+      ['a typed $$', '$$'],
+    ])('does not open from %s after a $ that would spoil it', async (_how, typed) => {
+      // The suggestion needs a key.
+      if (!typed) go = { ...go, provider: '', hasKey: false }
       const doc = '# Results\n\nIt costs $5 and '
+      const target = await start(doc, doc.length)
+      if (typed) {
+        view(target).focus()
+        for (const char of typed) view(target).dispatch({ ...view(target).state.replaceSelection(char), userEvent: 'input.type' })
+        flushSync()
+        await vi.waitFor(() => expect(document.querySelector('li.cm-equation-option')).not.toBeNull())
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        view(target).contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', keyCode: 9, bubbles: true, cancelable: true }))
+        await settled()
+      } else await send('menu:insert-equation')
+      expect(open(target)).toEqual([])
+      expect(toastText(target)).toBe('Another $ in this paragraph would break the equation. Write it as \\$ first.')
+      expect(text(target)).toBe(doc + typed)
+    })
+
+    it.each([
+      ['an escaped $', 'It costs \\$5 and '],
+      ['other maths', 'With $x$ and '],
+    ])('opens after %s', async (_what, line) => {
+      const doc = '# Results\n\n' + line
       const target = await startOpen(doc, doc.length)
+      expect(open(target)).toEqual(['Insert Equation'])
+      await show(target)
+      await press(target, 'Insert')
+      expect(text(target)).toBe(`${doc}$${HEAT}$`)
+    })
+
+    // Only the LaTeX tells: the two backticks would make a code span.
+    it('puts nothing in when the LaTeX itself would be misread', async () => {
+      const doc = '# Results\n\nA ` here and '
+      const target = await startOpen(doc, doc.length)
+      EquationService.Ask.mockImplementationOnce(async () =>
+        answer({ forms: [{ latex: "\\text{`a'}", summary: '', symbols: [], changed: '' }] }))
       await show(target)
       await press(target, 'Insert')
       expect(text(target)).toBe(doc)

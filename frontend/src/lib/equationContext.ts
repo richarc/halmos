@@ -280,6 +280,7 @@ export interface EquationPlace {
 const MARKS_ONLY = /^[ \t]*(?:(?:[-+*]|\d{1,9}[.)]|>|#{1,6})(?:[ \t]+|$))+$/
 /** What such marks can be instead: "- - -" is a rule, and "-" can underline a heading. */
 const OWN_LINES = ['hr', 'heading_open', 'fence', 'code_block', 'math_block']
+const ALERT = /^\[!(?:note|tip|important|warning|caution)\]$/i
 const TASK_BOX = /^\[[ xX]\](?:[ \t]+|$)/
 
 /** The line's text without its marks, and the rest of its paragraph. */
@@ -343,6 +344,8 @@ function placeIn(text: string, parsed: Without, from: number, to: number): Equat
   if (found) {
     const start = lineStart + found.start
     let end = start + found.text.length
+    // Anything more on an alert's first line makes it a plain quote.
+    if (ALERT.test(found.text) && rest.slice(lineStart, at).trim() === '') return block
     const alone = md.parseInline(found.text, {})[0]
     if (!isProse(alone)) {
       if (at <= start || at >= end) return block
@@ -404,6 +407,34 @@ function readsInline(text: string, parsed: Without, { from, to }: EquationPlace,
   return false
 }
 
+/** The marks a line can start with, the way Markdown nests them. */
+const MARKS = /^[ \t]*(?:>[ \t]?|(?:[-+*]|\d{1,9}[.)]|#{1,6})(?:[ \t]+|$))*/
+
+/**
+ * Whether a $$ at the offset closes one left open on a line above, back to the
+ * last blank line. A line of LaTeX can start with "+" or "#", which Markdown
+ * takes for a new block, so the marks are dropped and the lines read as one.
+ */
+function closesFromAbove({ rest, line, tokens }: Without, from: number): boolean {
+  const above = rest.slice(0, from).split('\n').slice(-1 - line)
+  let first = 0
+  const closes = (end: number) => {
+    const text = above.slice(first, end).map((l) => l.replace(MARKS, '')).join('\n')
+    return md.parseInline(text + '$$', {})[0].children?.at(-1)?.type === 'math_block'
+  }
+  // A closed block's own $$ do not count.
+  for (const { type, map } of tokens) {
+    if (['math_block', 'fence', 'code_block'].includes(type) && map && map[1] <= line) first = Math.max(first, map[1])
+  }
+  for (let n = first; n < line; n++) if (/^[\s>]*$/.test(above[n])) first = n + 1
+  // Nor does one in a heading, which ends with its line, unless the heading is
+  // itself a line of LaTeX.
+  for (const { type, map } of tokens) {
+    if (type === 'heading_open' && map && map[0] >= first && map[1] <= line && !closes(map[0])) first = map[1]
+  }
+  return closes(line + 1)
+}
+
 /**
  * Whether the $$ typed just before the offset starts an equation, alone on its
  * line or in a line of text. The parser decides what it would pair with.
@@ -413,6 +444,7 @@ export function startsEquation(text: string, at: number): boolean {
   if (text.slice(from, at) !== '$$' || /[$\\]/.test(text[from - 1] ?? '') || text[at] === '$') return false
   const parsed = without(text, from, at)
   const { rest, lineStart, source, line, tokens } = parsed
+  if (line < 0 || closesFromAbove(parsed, from)) return false
   if (source === '') return opensEquation(text, text.slice(0, at).split('\n').length)
 
   const token = tokens[inlineTokenAt(tokens, line)]

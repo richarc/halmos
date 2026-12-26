@@ -59,7 +59,8 @@ describe('inside a line of text', () => {
     ['after other maths', 'One $T$¦ two', 'One $T$ $x$ two'],
     ['after display maths in a sentence', 'One $$T$$ and ¦', 'One $$T$$ and $x$', true],
     ['in brackets', 'the rate (¦) falls', 'the rate ($x$) falls'],
-    ['in quotes', 'the "¦" and “¦', '', true],
+    ['in straight quotes', 'the "¦" one', 'the "$x$" one'],
+    ['in curly quotes', 'the “¦” one', 'the “$x$” one'],
     ['after a closing quote', 'the "rate"¦', 'the "rate" $x$'],
     ['in bold', 'One **¦two**', 'One **$x$ two**'],
     ['after bold', 'One **two**¦', 'One **two** $x$'],
@@ -85,22 +86,16 @@ describe('inside a line of text', () => {
     ['in a link’s text', '[one ¦two](https://example.org)', '[one $x$ two](https://example.org)'],
     ['after code', '`one`¦', '`one` $x$'],
     ['in a footnote', 'One.[^1]\n\n[^1]: two¦', 'One.[^1]\n\n[^1]: two $x$'],
-    ['after a price', 'It costs $5 and ¦', 'It costs $5 and $x$'],
     ['under a block', '$$\na\n$$\ntext¦', '$$\na\n$$\ntext $x$', true],
     ['under an image', '![a](b.png)\ntext¦', '![a](b.png)\ntext $x$'],
     ['below the frontmatter', '---\ntitle: T\n---\n¦one', '---\ntitle: T\n---\n$x$ one'],
     ['past an invisible character', '- o\u{200b}ne ¦two', '- o\u{200b}ne $x$ two'],
   ] as [string, string, string, boolean?][])('%s', (_where, marked, result, unrendered) => {
-    if (marked.split('¦').length > 2) {
-      for (const one of marked.split(' and ')) expect(insert(one, 'x')).toBe(one.replace('¦', '$x$'))
-      return
-    }
     expect(insert(marked, 'x')).toBe(result)
     if (unrendered) return
     const [text, from, to] = at(marked)
     const before = shown(text.slice(0, from) + text.slice(to))
     for (const latex of ['x', "f'", '-1', '\\{ y \\}', '\\frac{a}{b}', 'E = mc^2', '\\text{if } x']) {
-      if (marked.includes('$5') && !/^\w/.test(latex)) continue
       const after = shown(insert(marked, latex))
       expect(after.rest).toBe(before.rest)
       expect(after.maths).toContain(latex)
@@ -112,7 +107,7 @@ describe('inside a line of text', () => {
   it('sees that something before it would spoil it', () => {
     const doc = 'It costs $5 and '
     const spot = equationPlace(doc, doc.length)!
-    expect(readsAsInline(doc, spot, 'x')).toBe(true)
+    expect(insert(doc + '¦', 'x')).toBe(doc + '$x$')
     expect(readsAsInline(doc, spot, '\\alpha')).toBe(false)
   })
 })
@@ -121,6 +116,8 @@ describe('a block', () => {
   it.each([
     ['on an empty line', 'One.\n¦\nTwo.'],
     ['on an empty first line', '¦\nOne.'],
+    ['before an alert', 'One.\n\n¦> [!NOTE]\n> Two.'],
+    ['before an alert in a list', '¦- > [!TIP]\n  > Two.'],
     ['on a line of spaces', 'One.\n\n  ¦\n'],
     ['in an empty document', '¦'],
     ['for a lone $$', 'One.\n\n$$¦\n\nTwo.'],
@@ -174,11 +171,25 @@ describe('startsEquation', () => {
     ['after a price', 'costs $5 and $$¦'],
     ['after one in another paragraph', 'where $$\n\nand $$¦'],
     ['in brackets', 'the rate ($$¦)'],
+    ['after a closed one in the list item above', '- where $$x$$\n- and $$¦'],
+    ['after one in code above', '- type `$$`\n- and $$¦'],
+    ['after one in the paragraph above, in a quote', '> where $$\n>\n> - and $$¦'],
+    ['under a block with a blank line in it', '$$\na\n\nb\n$$\nand $$¦'],
+    ['under a fence with a blank line in it', '```\n$$\n\n$$ $$\n```\nand $$¦'],
+    ['alone under a heading with a $$', '# Cost $$\n$$¦'],
   ])('%s', (_where, marked) => expect(starts(marked)).toBe(true))
 
   it.each([
     ['closing one', 'where $$x$$¦'],
     ['closing one from the line before', 'where $$x\n= y$$¦'],
+    ['closing one from a line above a list mark', 'where $$x\n+ y$$¦'],
+    ['closing one from a line above a heading mark', 'where $$x\n# y$$¦'],
+    ['closing one from a line above a quote mark', 'where $$x\n> y$$¦'],
+    ['closing one from two lines above', 'where $$x\n+ y\n+ z$$¦'],
+    ['closing one above a heading mark and a list mark', 'where $$x\n# y\n+ z$$¦'],
+    ['closing one in a list', '- where $$x\n  + y$$¦'],
+    ['closing one in a quote', '> where $$x\n> + y$$¦'],
+    ['alone, closing one above a list mark', 'where $$x\n+ y\n$$¦'],
     ['closing one at the start of a line', '$$x$$¦'],
     ['closing one before more text', 'where $$x$$¦ is'],
     ['with another after it', 'where $$¦ is $$'],

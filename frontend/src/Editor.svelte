@@ -640,9 +640,9 @@
   }
 
   /**
-   * Where an equation from the menu is asked for: the end of the selection, as in
-   * insertBlockAtCursor. Null in code, frontmatter, a table or maths. It parses the
-   * whole document, so call it for a command and not while typing.
+   * Where an equation from the menu is asked for: the end of the selection,
+   * as in insertBlockAtCursor. Null in code, frontmatter, a table or maths. It
+   * parses the whole document, so call it for a command and not while typing.
    */
   export function blockPosition(): number | null {
     const at = view.state.selection.main.to
