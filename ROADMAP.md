@@ -105,6 +105,10 @@ API key (added 2026-12-13). Every AI result is shown before it is inserted,
 and nothing is written into the document without the user accepting it. Was "Knowing what to cite" until 2026-12-04; that work is
 in "Later" below.
 
+Next, as of 2027-01-02: "AI help in the chart builder", the last feature
+left to build here. It has no spec yet, so it starts with the design,
+including the A2UI comparison the item asks for.
+
 - [x] **Topics at publish time.** The author picks the topics an article
       is listed under, from the site's list, and can add keywords of
       their own, which show on the article and count in the site's
@@ -193,7 +197,9 @@ in "Later" below.
 - [ ] **Release v1.3.0**, once the items above are done and the site
       serves them. Added 2026-12-04. From 2026-12-23 it also releases
       v1.2.0's publish work, which has no release of its own; the release
-      notes cover both.
+      notes cover both. Before it, run the equation list by hand against
+      all three AI providers and judge the results (see "LaTeX from a
+      prompt").
 
 ## v1.4.0 — References as the network
 
@@ -364,6 +370,21 @@ Ideas noted along the way, not yet committed to a release:
 - **Move the portal and style catalogue code into `internal/`.** Left over
   from the pre-1.0 clean-up (v1.0.0): their tests share stand-ins with the
   main package, so choose how to split those first. Noted 2026-11-03.
+- **Pointer, captions and waits in demo mode.** For recording demos and
+  training videos with `HERMES_DEMO` scripts. Noted 2027-01-01.
+  - `move` and `click`: a visible pointer that travels to a control and
+    clicks it, so a viewer sees what was used. Today a chart appears with
+    nothing shown being clicked.
+  - `caption`: text shown over the window while the script runs.
+  - `wait`: go on once something has appeared, instead of after a fixed
+    `pause`.
+  - The macOS menu bar, file panels and Zotero's picker stay out of a
+    script's reach.
+  - Wails' built-in MCP server was looked at for this and not chosen: it
+    does not record, an agent's timing varies between takes, and the
+    page's Content-Security-Policy blocks the address it sends results to.
+    It could still help with testing and drafting scripts, in a
+    development build only.
 - **A Problem set starter** in the New dialog: numbered questions, each
   with a worked answer under it. Noted 2026-11-01.
 - **Check Dirac notation.** Confirm that `\ket`, `\bra` and `\braket`
@@ -487,7 +508,9 @@ Ideas noted along the way, not yet committed to a release:
     after the publish dialogs; the guard against acting while a dialog is
     open was copied 18 times at the review).
   - Split `DocumentService` (37 methods over 9 concerns). A refactor, no
-    defect.
+    defect. On 2027-01-01 the project layout was compared with the Wails 3
+    project structure guide: it matches, no refactoring is needed, and
+    this split and the move into `internal/` above were left as they are.
   - A diagnostics log, so a user can send one with a support request.
     Plan it with the Windows version in v1.5.0.
   - Type the Go → JS events and pin the remaining Go/TS constants with
